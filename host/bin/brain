@@ -1511,13 +1511,31 @@ cmd_auth() {
 # take them from the environment or a prompt and never print them.
 google_ultra_client_ready() {
   [ -f "$BRAIN_PROXY_CONFIG" ] || return 1
-  awk '/^google-ultra:/{f=1;next} f&&/^[^ #]/{f=0} f' "$BRAIN_PROXY_CONFIG" \
-    | grep -cE '^[[:space:]]+client-(id|secret|version):[[:space:]]*"?[^"[:space:]]' \
-    | grep -qx 3
+  local key block
+  block="$(google_ultra_block < "$BRAIN_PROXY_CONFIG")"
+  for key in client-id client-secret client-version; do
+    # A real value: not empty, not '' or "", not null, not a comment.
+    printf '%s\n' "$block" | grep -qE "^[[:space:]]+$key:[[:space:]]*[\"']?[^\"'#[:space:]]" || return 1
+    printf '%s\n' "$block" | grep -qE "^[[:space:]]+$key:[[:space:]]*(null|~)[[:space:]]*(#.*)?$" && return 1
+  done
+  return 0
+}
+
+# The google-ultra mapping (header and its indented lines) from stdin. The key
+# may be quoted or spaced; the block ends at the first line that is not
+# indented, so a blank line or a column-0 comment after it is not part of it.
+google_ultra_block() {
+  awk '/^["'"'"']?google-ultra["'"'"']?[ \t]*:/{f=1;next} f&&!/^[ \t]/{f=0} f'
+}
+
+# Everything except that mapping.
+google_ultra_strip() {
+  awk '/^["'"'"']?google-ultra["'"'"']?[ \t]*:/{f=1;next} f&&!/^[ \t]/{f=0} !f'
 }
 
 ensure_google_ultra_client() {
   google_ultra_client_ready && return 0
+  [ -f "$BRAIN_PROXY_CONFIG" ] || die "no proxy config at $BRAIN_PROXY_CONFIG — run: brain setup"
   local id="${BRAIN_GOOGLE_ULTRA_CLIENT_ID:-}" secret="${BRAIN_GOOGLE_ULTRA_CLIENT_SECRET:-}"
   local version="${BRAIN_GOOGLE_ULTRA_CLIENT_VERSION:-}"
   if [ -z "$id" ] || [ -z "$secret" ] || [ -z "$version" ]; then
@@ -1531,12 +1549,16 @@ ensure_google_ultra_client() {
   [ -n "$id" ] && [ -n "$secret" ] && [ -n "$version" ] || die "all three values are required"
   case "$id$secret$version" in *'"'*|*\\*|*$'\n'*) die "values must not contain quotes, backslashes or newlines" ;; esac
   local tmp="$BRAIN_PROXY_CONFIG.tmp.$$"
-  umask 077
-  # Drop any partial block, then append a complete one; rename into place.
-  awk '/^google-ultra:/{f=1;next} f&&/^[^ #]/{f=0} !f' "$BRAIN_PROXY_CONFIG" > "$tmp" || { rm -f "$tmp"; die "could not update the proxy config"; }
-  printf 'google-ultra:\n  client-id: "%s"\n  client-secret: "%s"\n  client-version: "%s"\n' \
-    "$id" "$secret" "$version" >> "$tmp"
-  chmod 600 "$tmp" && mv "$tmp" "$BRAIN_PROXY_CONFIG"
+  # Drop any earlier google-ultra mapping, append a complete one, rename into
+  # place. umask only inside the subshell; printf is a builtin, so the values
+  # never reach a process list.
+  if ! ( umask 077
+         google_ultra_strip < "$BRAIN_PROXY_CONFIG" > "$tmp" &&
+         printf 'google-ultra:\n  client-id: "%s"\n  client-secret: "%s"\n  client-version: "%s"\n' \
+           "$id" "$secret" "$version" >> "$tmp" &&
+         chmod 600 "$tmp" && mv "$tmp" "$BRAIN_PROXY_CONFIG" ); then
+    rm -f "$tmp"; die "could not update the proxy config"
+  fi
   ok "stored the Google AI Ultra OAuth client in the proxy config"
 }
 

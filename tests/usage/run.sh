@@ -618,6 +618,32 @@ check "no client and no terminal fails clearly" '(
   ! "$ROOT/host/bin/brain" auth gemini --ultra </dev/null > "$WORK/ultra-noterm.out" 2>&1 &&
   grep -q "BRAIN_GOOGLE_ULTRA_CLIENT_ID" "$WORK/ultra-noterm.out"
 )'
+ultra_env() { BRAIN_DATA_DIR="$WORK/data" BRAIN_GOOGLE_ULTRA_CLIENT_ID=cid-canary \
+  BRAIN_GOOGLE_ULTRA_CLIENT_SECRET=secret-canary BRAIN_GOOGLE_ULTRA_CLIENT_VERSION=1.2.3 "$@"; }
+check "three client-id lines are not a configured client" '(
+  cfg="$BRAIN_CONFIG_DIR/proxy-config.yaml"
+  printf "google-ultra:\n  client-id: \"a\"\n  client-id: \"b\"\n  client-id: \"c\"\n" > "$cfg"
+  ultra_env "$ROOT/host/bin/brain" auth gemini --ultra </dev/null >/dev/null 2>&1 &&
+  grep -q "^  client-secret: \"secret-canary\"" "$cfg" && [ "$(grep -c "client-id" "$cfg")" = 1 ]
+)'
+check "empty or null values are not a configured client" '(
+  cfg="$BRAIN_CONFIG_DIR/proxy-config.yaml"
+  printf "google-ultra:\n  client-id: '"''"'\n  client-secret: \"\"\n  client-version: null\n" > "$cfg"
+  ultra_env "$ROOT/host/bin/brain" auth gemini --ultra </dev/null >/dev/null 2>&1 &&
+  grep -q "^  client-secret: \"secret-canary\"" "$cfg"
+)'
+check "a quoted key is replaced, and a comment after the block survives" '(
+  cfg="$BRAIN_CONFIG_DIR/proxy-config.yaml"
+  printf "port: 8317\n\"google-ultra\" :\n  client-id: \"old\"\n# keep this comment\n\ndebug: false\n" > "$cfg"
+  ultra_env "$ROOT/host/bin/brain" auth gemini --ultra </dev/null >/dev/null 2>&1 &&
+  [ "$(grep -c "google-ultra" "$cfg")" = 1 ] && ! grep -q old "$cfg" &&
+  grep -qx "# keep this comment" "$cfg" && grep -qx "debug: false" "$cfg" && grep -qx "port: 8317" "$cfg"
+)'
+check "no proxy config fails before asking for anything" '(
+  rm -f "$BRAIN_CONFIG_DIR/proxy-config.yaml"
+  ! ultra_env "$ROOT/host/bin/brain" auth gemini --ultra </dev/null > "$WORK/ultra-nocfg.out" 2>&1 &&
+  grep -q "brain setup" "$WORK/ultra-nocfg.out" && ! grep -q canary "$WORK/ultra-nocfg.out"
+)'
 rm -f "$BRAIN_CONFIG_DIR/proxy-config.yaml"
 
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
