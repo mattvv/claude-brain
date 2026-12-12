@@ -352,24 +352,37 @@ update_checkout_state() {
 # channel already contains switches back to it; a branch with its own work
 # stops here rather than updating nothing while the notice keeps counting.
 update_checkout() {
-  local ch br
+  local ch br g
   ch="$(update_channel)"
   br="$(update_branch)"
-  git -C "$BRAIN_REPO_DIR" fetch --quiet --tags origin "$ch" \
+  g="git -C $BRAIN_REPO_DIR"
+  update_fetch_channel \
     || die "could not fetch '$ch' from $(git -C "$BRAIN_REPO_DIR" remote get-url origin 2>/dev/null)"
   case "$(update_checkout_state)" in
     on-channel)
-      git -C "$BRAIN_REPO_DIR" merge --ff-only --quiet "origin/$ch" \
+      git -C "$BRAIN_REPO_DIR" merge --ff-only --quiet --no-overwrite-ignore "origin/$ch" \
         || die "local '$ch' has commits origin/$ch does not; fix the checkout at $BRAIN_REPO_DIR first"
+      git -C "$BRAIN_REPO_DIR" merge-base --is-ancestor HEAD "origin/$ch" \
+        || warn "local '$ch' has commits origin/$ch does not; running them as they are"
       ;;
     merged)
+      # Refuse before moving: a local channel branch with unpublished commits is
+      # someone's work, and switching to it would run that instead of origin.
+      if git -C "$BRAIN_REPO_DIR" show-ref --verify --quiet "refs/heads/$ch" \
+         && ! git -C "$BRAIN_REPO_DIR" merge-base --is-ancestor "refs/heads/$ch" "origin/$ch"; then
+        die "local '$ch' has commits origin/$ch does not; push or move them, then run: $g checkout $ch"
+      fi
       info "this checkout is on '$br', which '$ch' already contains — switching to '$ch'"
+      # --no-overwrite-ignore: an ignored file in this worktree that '$ch' tracks
+      # stops the switch instead of being replaced.
       if git -C "$BRAIN_REPO_DIR" show-ref --verify --quiet "refs/heads/$ch"; then
-        git -C "$BRAIN_REPO_DIR" checkout --quiet "$ch"
-        git -C "$BRAIN_REPO_DIR" merge --ff-only --quiet "origin/$ch" \
-          || die "local '$ch' has commits origin/$ch does not; fix the checkout at $BRAIN_REPO_DIR first"
+        git -C "$BRAIN_REPO_DIR" checkout --quiet --no-overwrite-ignore "$ch" \
+          || die "could not switch to '$ch'; the checkout is still on '$br'"
+        git -C "$BRAIN_REPO_DIR" merge --ff-only --quiet --no-overwrite-ignore "origin/$ch" \
+          || die "could not fast-forward '$ch' to origin/$ch"
       else
-        git -C "$BRAIN_REPO_DIR" checkout --quiet -b "$ch" --track "origin/$ch"
+        git -C "$BRAIN_REPO_DIR" checkout --quiet --no-overwrite-ignore -b "$ch" --track "origin/$ch" \
+          || die "could not switch to '$ch'; the checkout is still on '$br'"
       fi
       ;;
     *)
@@ -378,12 +391,20 @@ update_checkout() {
   esac
 }
 
+# Fetch the channel into origin/<channel> explicitly: a single-branch clone's
+# refspec would otherwise leave only FETCH_HEAD for any branch but its own.
+update_fetch_channel() {
+  local ch="${1:-$(update_channel)}"
+  run_timeout 20 git -C "$BRAIN_REPO_DIR" fetch --quiet --tags origin \
+    "+refs/heads/$ch:refs/remotes/origin/$ch" 2>/dev/null
+}
+
 update_check_now() {
   local dir behind latest tmp ch
   dir="$(dirname "$BRAIN_UPDATE_FILE")"
   mkdir -p "$dir"
   ch="$(update_channel)"
-  run_timeout 20 git -C "$BRAIN_REPO_DIR" fetch --quiet --tags origin "$ch" 2>/dev/null || return 1
+  update_fetch_channel "$ch" || return 1
   behind="$(git -C "$BRAIN_REPO_DIR" rev-list --count "HEAD..origin/$ch" 2>/dev/null || echo 0)"
   latest="$(git -C "$BRAIN_REPO_DIR" describe --tags --abbrev=0 "origin/$ch" 2>/dev/null | tr -cd 'A-Za-z0-9._-')"
   tmp="$BRAIN_UPDATE_FILE.tmp.$$"

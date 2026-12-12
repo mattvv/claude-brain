@@ -78,6 +78,34 @@ git_b checkout -q main && git_b checkout -q -b feat/dirty && echo edit >> "$BRAI
 check "local edits count as diverged"    '[ "$(update_checkout_state)" = diverged ]'
 git_b checkout -q -- f && git_b checkout -q main
 
+echo "== a merged branch, but local main has unpublished commits =="
+git_b checkout -q main && git_b merge -q --ff-only origin/main
+echo local > "$BRAIN_REPO_DIR/h" && git_b add h && git_b commit -qm "local only"
+git_b checkout -q -b feat/merged origin/main
+# shellcheck disable=SC2034  # consumed inside the quoted check string below
+before="$(git_b rev-parse HEAD)"
+check "update refuses before moving"     '( update_checkout ) > "$WORK/out" 2>&1; [ $? -ne 0 ] && [ "$(update_branch)" = feat/merged ] && [ "$(git_b rev-parse HEAD)" = "$before" ] && grep -q "local .main. has commits" "$WORK/out"'
+check "and keeps the local commit"       'git_b log --format=%s main | grep -qx "local only"'
+git_b checkout -q main && git_b reset -q --hard origin/main && git_b branch -q -D feat/merged
+
+echo "== an ignored file the channel starts tracking =="
+( cd "$SEED" && git checkout -q main && printf "notes.txt\n" > .gitignore && git add .gitignore && git commit -qm ignore && git push -q origin main )
+git_b checkout -q main && git_b fetch -q origin && git_b merge -q --ff-only origin/main
+git_b checkout -q -b feat/old
+( cd "$SEED" && printf "tracked\n" > notes.txt && git add -f notes.txt && git commit -qm "track notes" && git push -q origin main )
+printf "my notes\n" > "$BRAIN_REPO_DIR/notes.txt"
+check "fixture: the file is ignored and the branch counts as merged" 'git_b check-ignore -q notes.txt && update_fetch_channel && [ "$(update_checkout_state)" = merged ]'
+check "update keeps the ignored file and says it stopped" '( update_checkout ) > "$WORK/out" 2>&1; [ $? -ne 0 ] && [ "$(cat "$BRAIN_REPO_DIR/notes.txt")" = "my notes" ] && grep -q "could not" "$WORK/out"'
+rm -f "$BRAIN_REPO_DIR/notes.txt"
+check "with the file moved away, it completes" 'update_checkout >/dev/null 2>&1 && [ "$(update_branch)" = main ] && [ "$(git_b rev-parse HEAD)" = "$(git_b rev-parse origin/main)" ]'
+git_b branch -q -D feat/old
+
+echo "== single-branch clone following another branch =="
+( cd "$SEED" && git checkout -q -b dev2 main && echo d2 > d2 && git add d2 && git commit -qm d2 && git push -q origin dev2 && git checkout -q main )
+SB="$WORK/single"; git clone -q --single-branch -b main "$ORIGIN" "$SB"
+check "origin/<channel> appears after the fetch" '( BRAIN_REPO_DIR="$SB"; setting_set UPDATE_CHANNEL dev2; update_check_now && git -C "$SB" rev-parse --verify -q origin/dev2 >/dev/null )'
+setting_set UPDATE_CHANNEL main
+
 echo "== following a dev branch =="
 ( cd "$SEED" && git checkout -q -b dev && echo dev > d && git add d && git commit -qm dev && git push -q origin dev )
 setting_set UPDATE_CHANNEL dev

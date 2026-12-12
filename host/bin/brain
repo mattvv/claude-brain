@@ -275,9 +275,13 @@ check_for_updates() {
   [ -t 0 ] || return 0
   local behind ch
   ch="$(update_channel)"
-  run_timeout 8 git -C "$BRAIN_REPO_DIR" fetch --quiet origin "$ch" 2>/dev/null || return 0
+  update_fetch_channel "$ch" || return 0
   behind="$(git -C "$BRAIN_REPO_DIR" rev-list --count "HEAD..origin/$ch" 2>/dev/null || echo 0)"
   [ "$behind" -gt 0 ] || return 0
+  if [ "$(update_checkout_state)" = diverged ]; then
+    warn "claude-brain: $behind new change(s) on $ch, but this checkout is on $(update_branch) with its own work — updates paused (follow it: brain config channel $(update_branch))"
+    return 0
+  fi
   warn "a claude-brain update is available ($behind new change$([ "$behind" -gt 1 ] && echo s))"
   if ask_yn "Install it now?"; then
     cmd_update
@@ -2252,7 +2256,7 @@ cmd_config() {
         '') printf '%s\n' "$(update_channel)" ;;
         -*|*[!A-Za-z0-9._/-]*) die "usage: brain config channel <main|branch>" ;;
         *)
-          git -C "$BRAIN_REPO_DIR" fetch --quiet origin "$val" 2>/dev/null \
+          update_fetch_channel "$val" \
             || die "origin has no branch '$val' (or GitHub is unreachable)"
           setting_set UPDATE_CHANNEL "$val"
           rm -f "$BRAIN_UPDATE_FILE"
