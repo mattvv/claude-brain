@@ -235,6 +235,7 @@ Claude app. It runs inside tmux: `Ctrl-b d` steps out and leaves it running, and
 | `brain update` | Get the latest claude-brain. New sessions (phone included) and the statusline say when one is out, and `brain status` checks on demand |
 | `brain config autoupdate on` | Let the brain install releases itself: at most once a day, only on a clean checkout of its channel, never mid-consultation. The next session says it updated |
 | `brain config channel <main\|branch>` | Which branch this device follows (default `main`). Point a dev machine at a branch to run unreleased work, and back with `main`. A checkout left on a branch `main` already contains (a merged PR) switches back on the next `brain update`; one with its own unmerged work stops with a message instead. `brain status` shows each device's channel and branch |
+| `brain orca link --account <set>` | Make brain work inside the Orca app: its Claude and Codex sessions, and its bots, use that account set's consultants and usage numbers (Orca runs them on its own selected login, so pick the set that matches it). Orca already mirrors `~/.claude` into its profiles, so brain's rules, agents and skills reach them; this ties the account and keeps Orca's Codex `brain-council` skill current. `brain orca status` shows each profile |
 | `brain uninstall` | Remove claude-brain and put your Claude Code config back the way it was |
 
 ### Work and personal accounts

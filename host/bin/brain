@@ -11,6 +11,8 @@
 #   --account NAME   run any command for that account set
 #   brain multi      parable-style multi-model session (no Remote Control)
 #   brain status     health overview: host, proxy, logins, sessions
+#   brain orca       tie Orca's Claude/Codex profiles (and its bots) to an account set:
+#                    status | link --account SET [--profile ID] | unlink
 #   brain autostart  come back automatically after a reboot (enable|disable|status)
 #   brain watchdog   restart RC servers that died, e.g. after sleep, and land
 #                    teleported sessions (run every minute by autostart)
@@ -1266,6 +1268,18 @@ cmd_status() {
   printf '    %s\n' "$(autostart_status | head -1)"
   printf '    %s\n' "$(keepawake_status)"
 
+  local orca_total orca_linked
+  orca_total="$(orca_profile_dirs | grep -c . || true)"
+  if [ "${orca_total:-0}" -gt 0 ]; then
+    printf '%s\n' "${C_BOLD}orca${C_RESET}"
+    orca_linked="$(orca_profile_dirs | while IFS= read -r d; do orca_dir_account "$d" >/dev/null && echo x; done | grep -c . || true)"
+    if [ "$orca_linked" = "$orca_total" ]; then
+      ok "all $orca_total Orca profile(s) linked to an account set (brain orca status)"
+    else
+      step_todo "$((orca_total - orca_linked)) of $orca_total Orca profile(s) use the default set — brain orca link --account <set>"
+    fi
+  fi
+
   printf '%s\n' "${C_BOLD}updates${C_RESET}"
   if update_check_now; then
     case "$(update_field state)" in
@@ -2476,6 +2490,185 @@ cmd_config() {
   esac
 }
 
+# -------------------------------------------------------------------- orca
+# Orca (orca-ide) starts its own Claude and Codex sessions from per-account
+# config dirs it keeps in sync with ~/.claude and ~/.codex: directories are
+# symlinked, CLAUDE.md becomes "@~/.claude/CLAUDE.md", settings.json is merged
+# key by key. So brain's rules, agents, skills and hooks already reach them.
+# What does not: those sessions carry no BRAIN_ACCOUNT (they run on Orca's
+# selected login, often a work one, while brain-ask and the usage guard fell
+# back to the default set), and Orca's Codex homes keep their own skills dir.
+# `brain orca link` fixes both without writing into a file Orca manages:
+#   - each profile / Codex home dir -> account set, in $BRAIN_DIR_ACCOUNTS
+#     (lib/common.sh resolves BRAIN_ACCOUNT from it);
+#   - brain-council in each Orca Codex home points at this checkout, recorded in
+#     codex-skill-links so `brain uninstall` removes it;
+#   - ~/.local/bin/orca-ide -> the app's bundled CLI, if nothing is there.
+# Orca keeps one selected account per agent provider per host, and bots run on
+# it (bot.json names an agent, never an account), so a mapping per profile
+# covers every bot too.
+
+orca_roots() {
+  if [ -n "${BRAIN_ORCA_DIRS:-}" ]; then
+    printf '%s\n' "$BRAIN_ORCA_DIRS" | tr ':' '\n'
+    return 0
+  fi
+  printf '%s\n' "${XDG_CONFIG_HOME:-$HOME/.config}/orca" "$HOME/.local/share/orca" \
+    "$HOME/Library/Application Support/orca"
+}
+
+# Claude profile homes and Codex homes Orca launches from, one per line.
+orca_profile_dirs() {
+  local root d
+  while IFS= read -r root; do
+    [ -n "$root" ] && [ -d "$root" ] || continue
+    for d in "$root"/claude-profiles/*/home "$root"/codex-accounts/*/home "$root"/codex-runtime-home/home; do
+      [ -d "$d" ] && printf '%s\n' "$d"
+    done
+  done <<EOF
+$(orca_roots)
+EOF
+}
+
+orca_cli() {
+  local c
+  for c in "${ORCA_CLI_COMMAND:-}" "$(command -v orca-ide 2>/dev/null || true)" \
+           /opt/stably-orca/orca-ide "/Applications/Orca.app/Contents/Resources/bin/orca-ide"; do
+    if [ -n "$c" ] && [ -x "$c" ]; then printf '%s\n' "$c"; return 0; fi
+  done
+  return 1
+}
+
+orca_dir_account() {
+  [ -r "$BRAIN_DIR_ACCOUNTS" ] || return 1
+  awk -F'\t' -v d="$1" '$1==d{print $2; f=1; exit} END{exit !f}' "$BRAIN_DIR_ACCOUNTS"
+}
+
+# Set (or, with an empty set, drop) one dir's account set; rename into place.
+orca_set_dir_account() {
+  local dir="$1" acct="$2" tmp
+  mkdir -p "$(dirname "$BRAIN_DIR_ACCOUNTS")"
+  tmp="$BRAIN_DIR_ACCOUNTS.tmp.$$"
+  {
+    if [ -r "$BRAIN_DIR_ACCOUNTS" ]; then awk -F'\t' -v d="$dir" '$1!=d' "$BRAIN_DIR_ACCOUNTS"; fi
+    if [ -n "$acct" ]; then printf '%s\t%s\n' "$dir" "$acct"; fi
+  } > "$tmp" && mv "$tmp" "$BRAIN_DIR_ACCOUNTS"
+}
+
+# Point <codex home>/skills/brain-council at this checkout. Only a missing link,
+# or a link into some claude-brain checkout's brain-council, is replaced; a
+# folder or a link anywhere else is the user's own and stays.
+orca_link_codex_skill() {
+  local home="$1" src="$BRAIN_REPO_DIR/host/codex/skills/brain-council" link target
+  [ -e "$home/config.toml" ] || return 0   # not a Codex home
+  link="$home/skills/brain-council"
+  if [ -L "$link" ]; then
+    target="$(readlink "$link")"
+    if [ "$target" != "$src" ]; then
+      case "$target" in
+        */host/codex/skills/brain-council) rm -f "$link" ;;
+        *) warn "kept your own $link"; return 0 ;;
+      esac
+    fi
+  elif [ -e "$link" ]; then
+    warn "kept your own $link"; return 0
+  fi
+  mkdir -p "$home/skills" "$BRAIN_STATE_DIR"
+  [ -L "$link" ] || ln -s "$src" "$link"
+  grep -Fxq "$link" "$BRAIN_STATE_DIR/codex-skill-links" 2>/dev/null \
+    || printf '%s\n' "$link" >> "$BRAIN_STATE_DIR/codex-skill-links"
+}
+
+orca_link_cli() {
+  local cli dst="$HOME/.local/bin/orca-ide"
+  cli="$(orca_cli)" || return 0
+  [ "$cli" != "$dst" ] || return 0
+  if [ ! -e "$dst" ] && [ ! -L "$dst" ]; then
+    mkdir -p "$HOME/.local/bin" "$BRAIN_STATE_DIR"
+    ln -s "$cli" "$dst" && printf '%s\n' "$dst" > "$BRAIN_STATE_DIR/orca-cli-link"
+    step_done "linked $dst -> $cli"
+  fi
+}
+
+# Re-point what a link made at this checkout; `brain update` runs it.
+orca_refresh() {
+  local dir
+  [ -s "$BRAIN_DIR_ACCOUNTS" ] || return 0
+  while IFS= read -r dir; do
+    [ -n "$dir" ] || continue
+    if orca_dir_account "$dir" >/dev/null; then orca_link_codex_skill "$dir"; fi
+  done <<EOF
+$(orca_profile_dirs)
+EOF
+}
+
+orca_matches() {   # orca_matches DIR PROFILE-ID: empty id matches all
+  [ -z "$2" ] && return 0
+  case "$1" in */"$2"/home) return 0 ;; esac
+  return 1
+}
+
+cmd_orca() {
+  local sub="${1:-status}" acct="" only="" dir n=0 cur cli
+  [ $# -gt 0 ] && shift
+  local usage="usage: brain orca [status | link --account SET [--profile ID] | unlink [--profile ID]]"
+  # --account is the global flag: brain has already re-run itself in that set.
+  [ -z "${BRAIN_ACCOUNT_FLAG:-}" ] || acct="$BRAIN_ACCOUNT"
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --profile) only="${2:?--profile needs a profile id}"; shift 2 ;;
+      *) die "$usage" ;;
+    esac
+  done
+  case "$sub" in
+    status)
+      if cli="$(orca_cli)"; then ok "Orca CLI: $cli"; else warn "Orca CLI not found (is the Orca app installed?)"; fi
+      while IFS= read -r dir; do
+        [ -n "$dir" ] || continue
+        n=$((n + 1))
+        if cur="$(orca_dir_account "$dir")"; then
+          if account_exists "$cur"; then ok "$dir -> account set $cur"
+          else warn "$dir -> account set $cur, which does not exist (brain account add $cur)"; fi
+        else
+          warn "$dir -> not linked; its sessions use the default set (brain orca link --account <set>)"
+        fi
+      done <<EOF
+$(orca_profile_dirs)
+EOF
+      [ "$n" -gt 0 ] || info "no Orca Claude profiles or Codex homes found"
+      ;;
+    link)
+      [ -n "$acct" ] || die "usage: brain orca link --account <set> [--profile ID] — the set whose consultants match Orca's login (brain account ls)"
+      { account_name_ok "$acct" && account_exists "$acct"; } || die "no account set '$acct' (brain account ls)"
+      while IFS= read -r dir; do
+        [ -n "$dir" ] || continue
+        orca_matches "$dir" "$only" || continue
+        orca_set_dir_account "$dir" "$acct"
+        orca_link_codex_skill "$dir"
+        step_done "$dir -> account set $acct"
+        n=$((n + 1))
+      done <<EOF
+$(orca_profile_dirs)
+EOF
+      [ "$n" -gt 0 ] || die "no Orca profile matched${only:+ '$only'}"
+      orca_link_cli
+      info "new Orca sessions and bots use it; running ones keep their old set until restarted"
+      ;;
+    unlink)
+      while IFS= read -r dir; do
+        [ -n "$dir" ] || continue
+        orca_matches "$dir" "$only" || continue
+        orca_dir_account "$dir" >/dev/null || continue
+        orca_set_dir_account "$dir" ""
+        step_done "$dir unlinked; its sessions use the default set again"
+      done <<EOF
+$(orca_profile_dirs)
+EOF
+      ;;
+    *) die "$usage" ;;
+  esac
+}
+
 # ------------------------------------------------------------------- update
 cmd_update() {
   info "updating claude-brain (channel: $(update_channel))"
@@ -2500,6 +2693,7 @@ cmd_update() {
     fi
     info "refreshed ~/.claude agents and routing (new sessions pick them up)"
   fi
+  orca_refresh
   local acct
   for acct in $(account_list | sed 1d); do
     env -u BRAIN_ACCOUNT_FLAG BRAIN_ACCOUNT="$acct" "$SCRIPT_DIR/brain" account _refresh \
@@ -2548,6 +2742,14 @@ cmd_uninstall() {
   for tool in brain-ask brain-compress brain-proxy-build; do
     rm -f "$HOME/.local/bin/$tool"
   done
+
+  if [ -f "$BRAIN_STATE_DIR/orca-cli-link" ]; then
+    local orca_link
+    orca_link="$(cat "$BRAIN_STATE_DIR/orca-cli-link")"
+    [ -L "$orca_link" ] && rm -f "$orca_link"
+    rm -f "$BRAIN_STATE_DIR/orca-cli-link"
+  fi
+  rm -f "$BRAIN_DIR_ACCOUNTS"
 
   local codex_council_link
   if [ -f "$BRAIN_STATE_DIR/codex-skill-links" ]; then
@@ -3176,6 +3378,7 @@ case "${1:-rc}" in
   rc|"")     cmd_rc ;;
   multi)     cmd_multi ;;
   status)    cmd_status ;;
+  orca)      shift; cmd_orca "$@" ;;
   expose)    shift; cmd_expose "$@" ;;
   autostart) shift; cmd_autostart "$@" ;;
   watchdog)  cmd_watchdog ;;

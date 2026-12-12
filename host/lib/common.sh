@@ -43,7 +43,25 @@ BRAIN_PROXY_BIN="$BRAIN_DATA_DIR/proxy/bin/cli-proxy-api"
 # its auth-dir, so sharing one would bill work at random to either account.
 # BRAIN_ACCOUNT selects the set. RC servers export it into their sessions, so the
 # hooks, statusline and brain-ask inside a session resolve the same set.
-BRAIN_ACCOUNT="${BRAIN_ACCOUNT:-default}"
+# A session brain did not start (Orca launches its own Claude and Codex) carries
+# no BRAIN_ACCOUNT. If its Claude or Codex config dir is one brain has tied to a
+# set (`brain orca link` records Orca's profiles here, one "<dir><TAB><set>" per
+# line), that set is the answer, so its consultants and usage match its login.
+# An explicit BRAIN_ACCOUNT, or --account, always wins.
+BRAIN_DIR_ACCOUNTS="$BRAIN_CONFIG_DIR/dir-accounts"
+brain_dir_account() {
+  local d
+  [ -r "$BRAIN_DIR_ACCOUNTS" ] || return 1
+  for d in "${CLAUDE_CONFIG_DIR:-}" "${CODEX_HOME:-}"; do
+    while [[ "$d" = */ ]]; do d="${d%/}"; done
+    [ -n "$d" ] || continue
+    awk -F'\t' -v d="$d" '$1==d{print $2; f=1; exit} END{exit !f}' "$BRAIN_DIR_ACCOUNTS" && return 0
+  done
+  return 1
+}
+if [ -z "${BRAIN_ACCOUNT:-}" ]; then
+  BRAIN_ACCOUNT="$(brain_dir_account 2>/dev/null || echo default)"
+fi
 BRAIN_ACCOUNTS_DIR="$BRAIN_CONFIG_DIR/accounts"
 BRAIN_REPO_ACCOUNTS="$BRAIN_CONFIG_DIR/repo-accounts"
 BRAIN_ACCOUNT_BASE_PORT=8318

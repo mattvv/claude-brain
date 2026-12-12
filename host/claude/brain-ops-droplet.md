@@ -60,6 +60,11 @@ and starts a Remote Control server for that repo — its sessions then appear in
 Claude app). `brain repo ls` shows what's set up; `brain repo stop <name>` ends one.
 Run these detached (the server lives in tmux), then confirm with `brain repo ls`.
 
+**Orca** (sessions and bots launched by the Orca app): they run on Orca's own
+selected login with no BRAIN_ACCOUNT, so brain would use the default set. `brain orca
+status` shows which Orca profiles are tied to a set; `brain orca link --account <set>`
+ties them (pick the set matching Orca's login; ask the user if unsure).
+
 **Separate accounts per repo** (e.g. a work Claude + ChatGPT): `brain account add <name>`
 creates an isolated set of logins with its own router; link it with
 `brain auth start|check chatgpt --account <name>` (and `brain auth anthropic --account <name>`,
