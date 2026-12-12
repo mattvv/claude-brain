@@ -73,6 +73,33 @@ for dir in "$REPO"/host/claude/skills-pstack/*/; do
   check "$name: has a description" 'grep -q "^description: ." "'"$dir"'SKILL.md"'
 done
 
+echo "== pstack upstream record =="
+UP="$REPO/host/libexec/pstack-upstream"
+# shellcheck disable=SC2034  # consumed inside the quoted check strings below
+REC="$REPO/host/claude/skills-pstack/UPSTREAM"
+check "record names version and commit"  'grep -qE "^version=[0-9]+\.[0-9]+\.[0-9]+$" "$REC" && grep -qE "^commit=[0-9a-f]{40}$" "$REC"'
+check "vendored files match the record"  '"$UP" check >/dev/null'
+for dir in "$REPO"/host/claude/skills-pstack/*/; do
+  name="$(basename "$dir")"
+  case "$name" in brain-*) continue ;; esac
+  check "$name: vendored skill is in UPSTREAM" 'grep -q "^file '"$name"'/SKILL.md " "$REC"'
+  check "$name: ships upstream's license"      'grep -q "Lauren Tan" "'"$dir"'LICENSE"'
+done
+COPY="$TMP/repo-copy"; mkdir -p "$COPY/host/claude" "$COPY/host/libexec"
+cp -R "$REPO/host/claude/skills-pstack" "$COPY/host/claude/"; cp "$UP" "$COPY/host/libexec/"
+printf '\nlocal edit\n' >> "$COPY/host/claude/skills-pstack/reframe/SKILL.md"
+check "an undeclared edit to a vendored file fails the check" \
+  '! "$COPY/host/libexec/pstack-upstream" check > "$TMP/up.out" 2>&1 && grep -q "changed  reframe/SKILL.md" "$TMP/up.out"'
+rm -rf "$COPY"
+bash "$BRAIN" config pstack on >/dev/null 2>&1
+check "on installs the vendored principles" '[ -f "$SK/principle-model-the-domain/SKILL.md" ] && [ -e "$SK/principle-model-the-domain/.claude-brain" ]'
+check "on installs no-prose and reframe"    '[ -f "$SK/no-prose/SKILL.md" ] && [ -f "$SK/reframe/SKILL.md" ]'
+check "UPSTREAM is not installed as a skill" '[ ! -e "$SK/UPSTREAM" ]'
+check "the brief carries the architecture rules" 'grep -q "Architecture: model the domain" "$MD"'
+check "the doc covers model routing"        'grep -q "no role runs above" "$HOME/.claude/docs/claude-brain/pstack.md"'
+bash "$BRAIN" config pstack off >/dev/null 2>&1
+check "off removes the vendored skills"     '[ ! -e "$SK/no-prose" ] && [ ! -e "$SK/principle-model-the-domain" ]'
+
 echo "== brain verify =="
 APP="$TMP/app"
 mkdir -p "$APP" && git -C "$APP" init -q

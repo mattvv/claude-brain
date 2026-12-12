@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# Track Lauren Tan's pstack (cursor/plugins, path pstack/) against what
+# claude-brain vendored and adapted from it. host/claude/skills-pstack/UPSTREAM
+# records the upstream version and commit of the last sync and one line per
+# vendored file.
+#
+#   pstack-upstream check            offline: every vendored file still matches
+#                                    the hash recorded at sync (catches local
+#                                    edits that UPSTREAM does not declare)
+#   pstack-upstream diff [--src DIR] what changed upstream since the recorded
+#                                    commit: commits, vendored files that moved,
+#                                    skills claude-brain has not looked at, and
+#                                    the adapted files to revisit. Clones the
+#                                    repo (network) unless --src names a clone.
+#
+# Bash 3.2 compatible (shipped script).
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+SKILLS="$ROOT/host/claude/skills-pstack"
+RECORD="$SKILLS/UPSTREAM"
+
+die() { printf 'pstack-upstream: %s\n' "$*" >&2; exit 1; }
+[ -r "$RECORD" ] || die "missing $RECORD"
+
+field() { sed -n "s/^$1=//p" "$RECORD" | head -1; }
+
+sha256() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | awk '{print $1}'
+  else shasum -a 256 "$1" | awk '{print $1}'; fi
+}
+
+# file <local> <upstream path> <upstream sha256> <local sha256 | "="> — "=" means verbatim.
+files() { awk '$1=="file"{print $2, $3, $4, $5}' "$RECORD"; }
+
+cmd_check() {
+  local local_path up_path up_sha local_sha want got bad=0 n=0
+  while read -r local_path up_path up_sha local_sha; do
+    n=$((n + 1))
+    if [ ! -f "$SKILLS/$local_path" ]; then
+      printf 'missing  %s\n' "$local_path"; bad=1; continue
+    fi
+    want="$local_sha"; [ "$want" = "=" ] && want="$up_sha"
+    got="$(sha256 "$SKILLS/$local_path")"
+    if [ "$got" != "$want" ]; then
+      printf 'changed  %s (edited after the sync without updating UPSTREAM)\n' "$local_path"; bad=1
+    fi
+  done <<EOF
+$(files)
+EOF
+  [ "$n" -gt 0 ] || die "no file lines in UPSTREAM"
+  [ "$bad" -eq 0 ] || return 1
+  printf 'ok: %s vendored files match pstack %s (%s)\n' "$n" "$(field version)" "$(field commit | cut -c1-9)"
+}
+
+cmd_diff() {
+  local src="" tmp="" base head version
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --src) src="${2:?--src needs a directory}"; shift 2 ;;
+      *) die "usage: pstack-upstream diff [--src DIR]" ;;
+    esac
+  done
+  base="$(field commit)"
+  if [ -z "$src" ]; then
+    tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+    src="$tmp/plugins"
+    git clone --quiet --filter=blob:none "$(field repo).git" "$src"
+  fi
+  git -C "$src" cat-file -e "$base^{commit}" 2>/dev/null || die "recorded commit $base is not in $src"
+  head="$(git -C "$src" rev-parse HEAD)"
+  version="$(git -C "$src" show HEAD:pstack/plugin.json | sed -n 's/.*"version": *"\([^"]*\)".*/\1/p')"
+  printf 'recorded: pstack %s at %s (%s)\n' "$(field version)" "$(echo "$base" | cut -c1-9)" "$(field commit_date)"
+  printf 'upstream: pstack %s at %s\n\n' "$version" "$(echo "$head" | cut -c1-9)"
+  if [ "$base" = "$head" ] || [ -z "$(git -C "$src" log --format=%h "$base..$head" -- pstack)" ]; then
+    echo "nothing new under pstack/ since the recorded commit"; return 0
+  fi
+
+  echo "== upstream commits touching pstack/"
+  git -C "$src" log --format='  %h %ad %s' --date=short "$base..$head" -- pstack
+
+  echo; echo "== vendored files that changed upstream (re-apply local patches by hand)"
+  local local_path up_path up_sha local_sha moved=0
+  while read -r local_path up_path up_sha local_sha; do
+    if ! git -C "$src" cat-file -e "HEAD:$up_path" 2>/dev/null; then
+      printf '  removed upstream  %s\n' "$up_path"; moved=1
+    elif ! git -C "$src" diff --quiet "$base" HEAD -- "$up_path"; then
+      printf '  changed  %s%s\n' "$up_path" "$([ "$local_sha" = "=" ] || printf ' (patched locally)')"; moved=1
+    fi
+  done <<EOF
+$(files)
+EOF
+  [ "$moved" -eq 1 ] || echo "  none"
+
+  echo; echo "== skills added upstream that UPSTREAM neither vendors nor skips"
+  local name new=0
+  for name in $(git -C "$src" ls-tree --name-only "HEAD:pstack/skills"); do
+    if ! grep -qE "^(file $name/|skip $name( |$))" "$RECORD"; then
+      printf '  %s\n' "$name"; new=1
+    fi
+  done
+  [ "$new" -eq 1 ] || echo "  none"
+
+  echo; echo "== adapted, not vendored: re-read these against the upstream changes above"
+  awk '$1=="adapted"{ $1=""; print " " $0 }' "$RECORD"
+  cat <<EOF
+
+To finish a sync: update the vendored files, then commit, version, commit_date
+and synced in UPSTREAM, and each changed file line's hashes (sha256 of the
+upstream file, and of the local file when patched). Then run: pstack-upstream check
+EOF
+}
+
+case "${1:-}" in
+  check) shift; cmd_check "$@" ;;
+  diff)  shift; cmd_diff "$@" ;;
+  *) die "usage: pstack-upstream check | diff [--src DIR]" ;;
+esac
