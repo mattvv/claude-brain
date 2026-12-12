@@ -44,6 +44,18 @@ update_check_maybe
 
 case "${behind:-0}" in ''|*[!0-9]*|0) exit 0 ;; esac
 
+# A checkout on a branch with its own work does not move on `brain update`;
+# say what it would take instead of offering an update that stops with an error.
+if [ "$(update_field state 2>/dev/null || true)" = diverged ]; then
+  branch="$(update_branch | tr -cd 'A-Za-z0-9._/-')"
+  channel="$(update_channel)"
+  jq -nc --arg msg "⬆ claude-brain: $behind change(s) on $channel, but this checkout is on $branch — updates paused" \
+         --arg ctx "claude-brain's checkout ($BRAIN_REPO_DIR) is on branch $branch, which has work its update channel $channel lacks, so brain update will not move it. Tell the user once: either follow that branch on this device (brain config channel $branch) or merge it and switch back to $channel." \
+    '{systemMessage: $msg,
+      hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $ctx}}'
+  exit 0
+fi
+
 label="${latest:+ ($latest)}"
 jq -nc --arg msg "⬆ claude-brain update available$label — run: brain update" \
   --arg ctx "claude-brain is $behind change(s) behind its latest release$label. Tell the user once, early, and offer to run \`brain update\` for them; the new agents and routing apply to sessions started after it finishes." \

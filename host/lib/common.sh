@@ -314,15 +314,102 @@ BRAIN_CONSULT_VENDORS="chatgpt grok kimi muse"
 BRAIN_UPDATE_FILE="$BRAIN_STATE_DIR/update/available"
 BRAIN_UPDATE_TTL_SECONDS=21600
 
+# The branch this checkout follows: main on every ordinary device, or a named
+# branch on a device that runs unreleased work (`brain config channel <branch>`).
+# One setting per machine, so each device states what it tracks.
+update_channel() {
+  local ch
+  ch="$(setting_get UPDATE_CHANNEL main)"
+  case "$ch" in ''|-*|*[!A-Za-z0-9._/-]*) ch=main ;; esac
+  printf '%s\n' "$ch"
+}
+
+# The checkout's branch, or HEAD when detached.
+update_branch() {
+  git -C "$BRAIN_REPO_DIR" symbolic-ref --short HEAD 2>/dev/null || echo HEAD
+}
+
+# How the checkout stands against origin/<channel> (fetch first):
+#   on-channel  it is on the channel branch
+#   merged      another branch (or detached), no local edits, and every commit
+#               of it is already in origin/<channel>: safe to switch back
+#   diverged    another branch with commits or edits the channel lacks
+# A device left on a feature branch after its PR merged used to stay there for
+# good: `git pull` only moved that branch, while the notice counted main.
+update_checkout_state() {
+  local ch
+  ch="$(update_channel)"
+  if [ "$(update_branch)" = "$ch" ]; then echo on-channel; return 0; fi
+  if [ -z "$(git -C "$BRAIN_REPO_DIR" status --porcelain --untracked-files=no 2>/dev/null)" ] \
+     && git -C "$BRAIN_REPO_DIR" merge-base --is-ancestor HEAD "origin/$ch" 2>/dev/null; then
+    echo merged
+  else
+    echo diverged
+  fi
+}
+
+# Bring the checkout to the tip of its channel (update_channel). A branch the
+# channel already contains switches back to it; a branch with its own work
+# stops here rather than updating nothing while the notice keeps counting.
+update_checkout() {
+  local ch br g
+  ch="$(update_channel)"
+  br="$(update_branch)"
+  g="git -C $BRAIN_REPO_DIR"
+  update_fetch_channel \
+    || die "could not fetch '$ch' from $(git -C "$BRAIN_REPO_DIR" remote get-url origin 2>/dev/null)"
+  case "$(update_checkout_state)" in
+    on-channel)
+      git -C "$BRAIN_REPO_DIR" merge --ff-only --quiet --no-overwrite-ignore "origin/$ch" \
+        || die "local '$ch' has commits origin/$ch does not; fix the checkout at $BRAIN_REPO_DIR first"
+      git -C "$BRAIN_REPO_DIR" merge-base --is-ancestor HEAD "origin/$ch" \
+        || warn "local '$ch' has commits origin/$ch does not; running them as they are"
+      ;;
+    merged)
+      # Refuse before moving: a local channel branch with unpublished commits is
+      # someone's work, and switching to it would run that instead of origin.
+      if git -C "$BRAIN_REPO_DIR" show-ref --verify --quiet "refs/heads/$ch" \
+         && ! git -C "$BRAIN_REPO_DIR" merge-base --is-ancestor "refs/heads/$ch" "origin/$ch"; then
+        die "local '$ch' has commits origin/$ch does not; push or move them, then run: $g checkout $ch"
+      fi
+      info "this checkout is on '$br', which '$ch' already contains — switching to '$ch'"
+      # --no-overwrite-ignore: an ignored file in this worktree that '$ch' tracks
+      # stops the switch instead of being replaced.
+      if git -C "$BRAIN_REPO_DIR" show-ref --verify --quiet "refs/heads/$ch"; then
+        git -C "$BRAIN_REPO_DIR" checkout --quiet --no-overwrite-ignore "$ch" \
+          || die "could not switch to '$ch'; the checkout is still on '$br'"
+        git -C "$BRAIN_REPO_DIR" merge --ff-only --quiet --no-overwrite-ignore "origin/$ch" \
+          || die "could not fast-forward '$ch' to origin/$ch"
+      else
+        git -C "$BRAIN_REPO_DIR" checkout --quiet --no-overwrite-ignore -b "$ch" --track "origin/$ch" \
+          || die "could not switch to '$ch'; the checkout is still on '$br'"
+      fi
+      ;;
+    *)
+      die "this checkout is on '$br', which has work '$ch' lacks (or local edits). To follow that branch on this device: brain config channel $br — otherwise commit or merge it and switch to '$ch'"
+      ;;
+  esac
+}
+
+# Fetch the channel into origin/<channel> explicitly: a single-branch clone's
+# refspec would otherwise leave only FETCH_HEAD for any branch but its own.
+update_fetch_channel() {
+  local ch="${1:-$(update_channel)}"
+  run_timeout 20 git -C "$BRAIN_REPO_DIR" fetch --quiet --tags origin \
+    "+refs/heads/$ch:refs/remotes/origin/$ch" 2>/dev/null
+}
+
 update_check_now() {
-  local dir behind latest tmp
+  local dir behind latest tmp ch
   dir="$(dirname "$BRAIN_UPDATE_FILE")"
   mkdir -p "$dir"
-  run_timeout 20 git -C "$BRAIN_REPO_DIR" fetch --quiet --tags origin main 2>/dev/null || return 1
-  behind="$(git -C "$BRAIN_REPO_DIR" rev-list --count HEAD..origin/main 2>/dev/null || echo 0)"
-  latest="$(git -C "$BRAIN_REPO_DIR" describe --tags --abbrev=0 origin/main 2>/dev/null | tr -cd 'A-Za-z0-9._-')"
+  ch="$(update_channel)"
+  update_fetch_channel "$ch" || return 1
+  behind="$(git -C "$BRAIN_REPO_DIR" rev-list --count "HEAD..origin/$ch" 2>/dev/null || echo 0)"
+  latest="$(git -C "$BRAIN_REPO_DIR" describe --tags --abbrev=0 "origin/$ch" 2>/dev/null | tr -cd 'A-Za-z0-9._-')"
   tmp="$BRAIN_UPDATE_FILE.tmp.$$"
-  printf 'behind=%s latest=%s checked_at=%s\n' "$behind" "$latest" "$(date +%s)" > "$tmp" \
+  printf 'behind=%s latest=%s checked_at=%s channel=%s state=%s\n' "$behind" "$latest" "$(date +%s)" \
+    "$(printf '%s' "$ch" | tr -cd 'A-Za-z0-9._/-')" "$(update_checkout_state)" > "$tmp" \
     && mv "$tmp" "$BRAIN_UPDATE_FILE"
 }
 
@@ -350,7 +437,7 @@ update_check_maybe() {
 
 # Opt-in (`brain config autoupdate on`): run `brain update` unattended when behind.
 # At most one attempt a day, stamped before it starts so a slow proxy rebuild is
-# never doubled. Skipped when the checkout is off main or has local changes (a
+# never doubled. Skipped when the checkout has work its channel lacks or has local changes (a
 # pull would fail or clobber work) and while a consultation runs (the update
 # restarts the proxy under it). The next session start announces the result.
 BRAIN_AUTOUPDATE_INTERVAL_SECONDS=86400
@@ -365,7 +452,9 @@ update_auto_maybe() {
   last="$(cat "$stamp" 2>/dev/null || echo 0)"
   case "$last" in ''|*[!0-9]*) last=0 ;; esac
   [ $(( $(date +%s) - last )) -ge "$BRAIN_AUTOUPDATE_INTERVAL_SECONDS" ] || return 0
-  [ "$(git -C "$BRAIN_REPO_DIR" symbolic-ref --short HEAD 2>/dev/null)" = main ] || return 0
+  # On the channel with no local edits, or on a branch the channel already
+  # contains (the update switches back); never on a branch with its own work.
+  case "$(update_checkout_state)" in on-channel|merged) ;; *) return 0 ;; esac
   [ -z "$(git -C "$BRAIN_REPO_DIR" status --porcelain --untracked-files=no 2>/dev/null)" ] || return 0
   pgrep -f 'brain-ask ' >/dev/null 2>&1 && return 0
   date +%s > "$stamp"

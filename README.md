@@ -231,7 +231,8 @@ Claude app. It runs inside tmux: `Ctrl-b d` steps out and leaves it running, and
 | `brain verify [args]` | Run the current repo's verify skill (`.claude/skills/verify-*` or `.agents/skills/verify-*`): `doctor` by default, or `launch` / `tap ...` / `shot ...` |
 | `brain recall "<query>"` | Search your past sessions for a command/decision/fix (opt-in; enable in `brain setup`) |
 | `brain update` | Get the latest claude-brain. New sessions (phone included) and the statusline say when one is out, and `brain status` checks on demand |
-| `brain config autoupdate on` | Let the brain install releases itself: at most once a day, only on a clean `main` checkout, never mid-consultation. The next session says it updated |
+| `brain config autoupdate on` | Let the brain install releases itself: at most once a day, only on a clean checkout of its channel, never mid-consultation. The next session says it updated |
+| `brain config channel <main\|branch>` | Which branch this device follows (default `main`). Point a dev machine at a branch to run unreleased work, and back with `main`. A checkout left on a branch `main` already contains (a merged PR) switches back on the next `brain update`; one with its own unmerged work stops with a message instead. `brain status` shows each device's channel and branch |
 | `brain uninstall` | Remove claude-brain and put your Claude Code config back the way it was |
 
 ### Work and personal accounts
