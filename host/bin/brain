@@ -21,7 +21,7 @@
 #   brain keepawake  stop this machine from sleeping (shows what it will change)
 #   brain expose P   share a dev server on port P (tailnet HTTPS; --public
 #                    for a world-reachable Funnel URL; 'off' to stop)
-#   brain auth X     (re)run a login: anthropic|chatgpt|grok|kimi|muse|claude|github
+#   brain auth X     (re)run a login: anthropic|chatgpt|grok|kimi|muse|gemini|claude|github
 #   brain auth start|paste|check X   drive a login non-interactively (for
 #                    Claude sessions / remote use — see brain-ops.md)
 #   brain setup      first-time onboarding wizard (resumable)
@@ -48,7 +48,7 @@ AGENTS_MULTI_SRC="$BRAIN_REPO_DIR/host/claude/agents-multi"
 PSTACK_SKILLS_SRC="$BRAIN_REPO_DIR/host/claude/skills-pstack"
 
 # Names covered by both lanes; installing one lane removes the other's copies.
-ALL_BRAIN_AGENTS=(brain-astra brain-fable brain-grok brain-kimi brain-luna brain-muse brain-sol brain-terra)
+ALL_BRAIN_AGENTS=(brain-astra brain-fable brain-grok brain-kimi brain-luna brain-muse brain-neon brain-sol brain-terra)
 
 install_agents() {
   local src="$1" name f
@@ -1226,7 +1226,7 @@ cmd_status() {
     found=1
     ok "$(basename "$f" .json)"
   done
-  [ "$found" -eq 1 ] || warn "none yet — run: brain auth chatgpt|grok|kimi|muse"
+  [ "$found" -eq 1 ] || warn "none yet — run: brain auth chatgpt|grok|kimi|muse|gemini"
 
   local u_state u_err
   u_state="$(usage_state 2>/dev/null || echo unknown)"
@@ -1319,6 +1319,8 @@ vendor_login_flags() {
     grok)    echo "--xai-login --no-browser" ;;
     kimi)    echo "--kimi-login --no-browser" ;;
     muse)    echo "--meta-login --no-browser" ;;
+    gemini)  echo "--antigravity-login --no-browser" ;;
+    gemini-ultra) echo "--google-ultra-login --no-browser" ;;
     claude)  echo "--claude-login --no-browser" ;;
     *)       return 1 ;;
   esac
@@ -1335,6 +1337,8 @@ cmd_auth_start() {
   local vendor="$1" flags log
   flags="$(vendor_login_flags "$vendor")" || die "unknown vendor: $vendor"
   [ -x "$BRAIN_PROXY_BIN" ] || die "proxy not built — run: brain setup"
+  [ "$vendor" != gemini-ultra ] || google_ultra_client_ready \
+    || die "Google AI Ultra needs its OAuth client first — run: brain auth gemini --ultra (interactive, asks for it once)"
   need tmux
   log="$BRAIN_ACCOUNT_STATE_DIR/auth-$vendor.log"
   mkdir -p "$BRAIN_ACCOUNT_STATE_DIR"
@@ -1406,7 +1410,7 @@ cmd_auth_check() {
 cmd_auth() {
   local vendor="${1:-}"
   case "$vendor" in
-    start) shift; cmd_auth_start "${1:?usage: brain auth start <chatgpt|grok|kimi|muse|claude>}"; return ;;
+    start) shift; cmd_auth_start "${1:?usage: brain auth start <chatgpt|grok|kimi|muse|gemini|gemini-ultra|claude>}"; return ;;
     paste) shift; cmd_auth_paste "${1:?vendor required}" "${2:-}"; return ;;
     check) shift; cmd_auth_check "${1:?vendor required}"; return ;;
   esac
@@ -1451,6 +1455,25 @@ cmd_auth() {
       info "Meta Muse device login: you'll get a URL + code to enter on any browser"
       "$BRAIN_PROXY_BIN" --config "$BRAIN_PROXY_CONFIG" --meta-login --no-browser
       ;;
+    gemini)
+      [ -x "$BRAIN_PROXY_BIN" ] || die "proxy not built — run: brain setup"
+      if [ "${2:-}" = "--ultra" ]; then
+        # Google AI Ultra plan login (serves gemini-4-neon). Upstream ships no
+        # OAuth client for it, so the first run asks for one and stores it in
+        # the proxy config.
+        ensure_google_ultra_client
+        info "Google AI Ultra login: open the link, approve, then paste the"
+        info "localhost address the browser lands on (it won't load) back here"
+        "$BRAIN_PROXY_BIN" --config "$BRAIN_PROXY_CONFIG" --google-ultra-login --no-browser
+      else
+        # Antigravity login (serves gemini-4-neon-xhigh): any Google account, its
+        # Google AI plan sets the quota.
+        info "Gemini (Antigravity) login: open the link with your Google account, then"
+        info "paste the localhost address the browser lands on (it won't load) back here"
+        info "(Google AI Ultra plan instead: brain auth gemini --ultra)"
+        "$BRAIN_PROXY_BIN" --config "$BRAIN_PROXY_CONFIG" --antigravity-login --no-browser
+      fi
+      ;;
     claude)
       [ -x "$BRAIN_PROXY_BIN" ] || die "proxy not built — run: brain setup"
       warn "this login's callback lands on localhost:54545 on THIS machine."
@@ -1481,7 +1504,7 @@ cmd_auth() {
       ok "joined tailnet as: $("$(tailscale_bin)" status --json | jq -r '.Self.DNSName' | sed 's/\.$//')"
       ;;
     *)
-      die "usage: brain auth <anthropic|chatgpt|grok|kimi|muse|claude|github|tailscale>"
+      die "usage: brain auth <anthropic|chatgpt|grok|kimi|muse|gemini [--ultra]|claude|github|tailscale>"
       ;;
   esac
   # OAuth tools may write loose perms; re-tighten.
@@ -1493,6 +1516,62 @@ cmd_auth() {
 # only from cmd_setup, and only when the file is absent), so new top-level keys
 # have to be migrated in explicitly. Idempotent, and never touches host/port/
 # auth-dir/api-keys — a bad edit there takes the router down.
+# Google AI Ultra login is disabled in the proxy until a google-ultra OAuth
+# client (id, secret, version) is in its config. The values are the user's: we
+# take them from the environment or a prompt and never print them.
+google_ultra_client_ready() {
+  [ -f "$BRAIN_PROXY_CONFIG" ] || return 1
+  local key block
+  block="$(google_ultra_block < "$BRAIN_PROXY_CONFIG")"
+  for key in client-id client-secret client-version; do
+    # A real value: not empty, not '' or "", not null, not a comment.
+    printf '%s\n' "$block" | grep -qE "^[[:space:]]+$key:[[:space:]]*[\"']?[^\"'#[:space:]]" || return 1
+    printf '%s\n' "$block" | grep -qE "^[[:space:]]+$key:[[:space:]]*(null|~)[[:space:]]*(#.*)?$" && return 1
+  done
+  return 0
+}
+
+# The google-ultra mapping (header and its indented lines) from stdin. The key
+# may be quoted or spaced; the block ends at the first line that is not
+# indented, so a blank line or a column-0 comment after it is not part of it.
+google_ultra_block() {
+  awk '/^["'"'"']?google-ultra["'"'"']?[ \t]*:/{f=1;next} f&&!/^[ \t]/{f=0} f'
+}
+
+# Everything except that mapping.
+google_ultra_strip() {
+  awk '/^["'"'"']?google-ultra["'"'"']?[ \t]*:/{f=1;next} f&&!/^[ \t]/{f=0} !f'
+}
+
+ensure_google_ultra_client() {
+  google_ultra_client_ready && return 0
+  [ -f "$BRAIN_PROXY_CONFIG" ] || die "no proxy config at $BRAIN_PROXY_CONFIG — run: brain setup"
+  local id="${BRAIN_GOOGLE_ULTRA_CLIENT_ID:-}" secret="${BRAIN_GOOGLE_ULTRA_CLIENT_SECRET:-}"
+  local version="${BRAIN_GOOGLE_ULTRA_CLIENT_VERSION:-}"
+  if [ -z "$id" ] || [ -z "$secret" ] || [ -z "$version" ]; then
+    [ -t 0 ] || die "Google AI Ultra needs an OAuth client: set BRAIN_GOOGLE_ULTRA_CLIENT_ID, _SECRET and _VERSION, or run this in a terminal"
+    info "Google AI Ultra login needs an OAuth client (client-id, client-secret, client-version)."
+    info "They are stored in the proxy config (mode 600) and never shown again."
+    [ -n "$id" ] || read -r -p "  client-id: " id
+    [ -n "$secret" ] || { read -r -s -p "  client-secret: " secret; echo; }
+    [ -n "$version" ] || read -r -p "  client-version: " version
+  fi
+  [ -n "$id" ] && [ -n "$secret" ] && [ -n "$version" ] || die "all three values are required"
+  case "$id$secret$version" in *'"'*|*\\*|*$'\n'*) die "values must not contain quotes, backslashes or newlines" ;; esac
+  local tmp="$BRAIN_PROXY_CONFIG.tmp.$$"
+  # Drop any earlier google-ultra mapping, append a complete one, rename into
+  # place. umask only inside the subshell; printf is a builtin, so the values
+  # never reach a process list.
+  if ! ( umask 077
+         google_ultra_strip < "$BRAIN_PROXY_CONFIG" > "$tmp" &&
+         printf 'google-ultra:\n  client-id: "%s"\n  client-secret: "%s"\n  client-version: "%s"\n' \
+           "$id" "$secret" "$version" >> "$tmp" &&
+         chmod 600 "$tmp" && mv "$tmp" "$BRAIN_PROXY_CONFIG" ); then
+    rm -f "$tmp"; die "could not update the proxy config"
+  fi
+  ok "stored the Google AI Ultra OAuth client in the proxy config"
+}
+
 migrate_proxy_config() {
   [ -f "$BRAIN_PROXY_CONFIG" ] || return 0
   local changed=0
@@ -1570,7 +1649,7 @@ cmd_setup() {
       --scope)      BRAIN_SETUP_SCOPE="${2:?}"; shift 2 ;;
       --workspace)  BRAIN_SETUP_WS="${2:?}"; shift 2 ;;
       --autostart)  BRAIN_SETUP_AUTOSTART=1; shift ;;
-      *) die "usage: brain setup [--yes] [--scope machine|workspace] [--workspace DIR] [--link chatgpt,grok,kimi,muse,github] [--autostart]" ;;
+      *) die "usage: brain setup [--yes] [--scope machine|workspace] [--workspace DIR] [--link chatgpt,grok,kimi,muse,gemini,github] [--autostart]" ;;
     esac
   done
 
@@ -1683,6 +1762,9 @@ cmd_setup() {
   if vendor_linked muse; then step_done "Meta Muse linked"; else
     if setup_offer muse && setup_yn "  Link a Meta Muse (Muse Code) account?"; then cmd_auth muse || warn "Muse login didn't finish — retry later: brain auth muse"; fi
   fi
+  if vendor_linked gemini; then step_done "Gemini linked"; else
+    if setup_offer gemini && setup_yn "  Link a Google account for Gemini 4 Neon?"; then cmd_auth gemini || warn "Gemini login didn't finish — retry later: brain auth gemini"; fi
+  fi
 
   # 6. GitHub
   info "step 6/7: connect GitHub (so your brain can work on your repos)"
@@ -1753,7 +1835,7 @@ cmd_setup() {
     brain status     is everything healthy?
     brain autostart  come back automatically after a reboot
     brain multi      power mode: other models drive natively (no phone control)
-    brain auth X     redo any login (anthropic|chatgpt|grok|kimi|muse|github)
+    brain auth X     redo any login (anthropic|chatgpt|grok|kimi|muse|gemini|github)
     brain update     get the latest claude-brain
     brain uninstall  remove claude-brain and restore your Claude Code config
     brain explore "question"   cheap-model repo navigation (discovery only)
@@ -2672,7 +2754,7 @@ account_create() {
   account_proxy_up && ok "router for $BRAIN_ACCOUNT healthy on $BRAIN_PROXY_URL"
   info "next:"
   printf '    brain auth anthropic --account %s     # sign in to the %s Claude account\n' "$BRAIN_ACCOUNT" "$BRAIN_ACCOUNT"
-  printf '    brain auth chatgpt --account %s       # its ChatGPT account (also grok|kimi|muse)\n' "$BRAIN_ACCOUNT"
+  printf '    brain auth chatgpt --account %s       # its ChatGPT account (also grok|kimi|muse|gemini)\n' "$BRAIN_ACCOUNT"
   printf '    brain repo add <owner/name> --account %s\n' "$BRAIN_ACCOUNT"
 }
 

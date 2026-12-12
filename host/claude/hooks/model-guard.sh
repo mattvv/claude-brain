@@ -37,6 +37,7 @@ case "$AGENT" in
       brain-grok)                       prefix="xai"    cmd="grok"    vendor="Grok (X.AI)" ;;
       brain-kimi)                       prefix="kimi"   cmd="kimi"    vendor="Kimi" ;;
       brain-muse)                       prefix="meta"   cmd="muse"    vendor="Meta Muse" ;;
+      brain-neon)                       prefix="antigravity google-ultra" cmd="gemini" vendor="Gemini (Google)" ;;
       brain-fable)                      prefix="claude" cmd="claude"  vendor="Claude (proxy vendor)" ;;
       *)                                prefix="" ;;
     esac
@@ -49,8 +50,10 @@ case "$AGENT" in
 
     if [ -n "$prefix" ]; then
       found=0
-      for f in "$AUTH_DIR/$prefix"-*.json; do
-        [ -e "$f" ] && { found=1; break; }
+      for p in $prefix; do
+        for f in "$AUTH_DIR/$p"-*.json; do
+          [ -e "$f" ] && { found=1; break 2; }
+        done
       done
       if [ "$found" -eq 0 ]; then
         echo "Blocked: '$AGENT' needs a linked $vendor account, but none is connected on this brain. Tell the user to run 'brain auth $cmd' (over SSH) to link it, then use the next fallback in the routing table meanwhile." >&2

@@ -26,10 +26,11 @@ report what you did.
 
 **Link AI accounts yourself** when the user asks (e.g. "connect my ChatGPT"). Run these
 with the Bash tool and relay the URL to the user in chat:
-1. `brain auth start <chatgpt|grok|kimi|muse>` — prints a login URL and a
+1. `brain auth start <chatgpt|grok|kimi|muse|gemini>` — prints a login URL and a
    device code). Show the user the URL (and code) and ask them to open it on any device
    and approve.
-2. ChatGPT, Grok, Kimi and Muse are device-code logins and finish on their own: poll
+2. ChatGPT, Grok, Kimi and Muse are device-code logins and finish on their own (Gemini
+   is not: it always needs step 3): poll
    `brain auth check <vendor>` (every ~15s, up to 2 min).
 3. Only if a login says its browser lands on a `localhost` address that won't load: ask the
    user to copy that address and paste it to you, then run

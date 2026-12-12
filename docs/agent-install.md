@@ -12,7 +12,7 @@ trace, and they should never be surprised by a change to their computer.
 
 A personal AI server: Claude Code running around the clock on a machine they
 own (or a cloud VM), reachable from the Claude app on their phone, with a local
-router that can also consult Grok, GPT, Kimi and Meta Muse on their own subscriptions.
+router that can also consult Grok, GPT, Kimi, Meta Muse and Gemini on their own subscriptions.
 
 Two facts that matter for the install:
 
@@ -50,7 +50,7 @@ time. Recommended options are marked.
    - *its own folder* (recommended) — it works in one directory and asks before
      going outside. Ask for the folder, default `~/brain-workspace`.
    - *the whole machine* — it administers the computer like the cloud version does
-3. **Which accounts?** Claude is required. ChatGPT, Grok, Kimi, Muse and GitHub are each
+3. **Which accounts?** Claude is required. ChatGPT, Grok, Kimi, Muse, Gemini and GitHub are each
    optional, each needs a subscription they already pay for, and each can be added
    later in ten seconds. Don't push.
 4. **Start automatically after a reboot?** (recommended yes)
@@ -122,6 +122,11 @@ brain auth start chatgpt        # prints a URL (+ a device code)
 - Only if a login lands on a `localhost` address that won't load: ask them to copy
   it out of the browser bar and paste it to you, then
   `brain auth paste <vendor> '<that-url>'`.
+- Gemini always lands on `localhost`: `brain auth start gemini`, relay the URL, and
+  ask them to paste back the address the browser lands on (`brain auth paste gemini ...`).
+  For a Google AI Ultra plan use `gemini-ultra` instead; it needs an OAuth client stored
+  first, which only `brain auth gemini --ultra` in a terminal asks for. Hand that
+  command to the user rather than asking them to paste the client secret into chat.
 - GitHub: `brain auth github` (device flow, same pattern).
 
 Confirm each one with `brain auth check <vendor>`.

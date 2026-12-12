@@ -15,7 +15,7 @@ jobs:
           shellcheck -x -S warning install.sh setup.sh host/install.sh host/bootstrap.sh \
             host/bin/brain host/bin/brain-ask host/bin/brain-proxy-build host/lib/common.sh \
             host/lib/platform.sh host/lib/consult.sh host/provision/digitalocean.sh host/claude/statusline.sh \
-            host/claude/hooks/*.sh host/libexec/brain-cursor-ask tests/cursor-ask/run.sh \
+            host/claude/hooks/*.sh host/libexec/brain-cursor-ask host/libexec/pstack-upstream tests/cursor-ask/run.sh \
             tests/platform/run.sh tests/install/run.sh \
             tests/usage/run.sh tests/accounts/run.sh tests/prompt-budgets/run.sh tests/pstack/run.sh tests/consult/run.sh tests/update/run.sh
       - name: cloud-init schema

@@ -9,7 +9,7 @@ your phone or [claude.ai/code](https://claude.ai/code) in a browser, attach to y
 and give it work. It keeps going when you close your laptop, leave the house, or go to bed.
 
 The twist: your brain isn't limited to Claude. It has a built-in **model router** that can
-also consult **Grok**, **GPT**, **Kimi**, and **Meta Muse** — using your own subscriptions to those
+also consult **Grok**, **GPT**, **Kimi**, **Meta Muse** and **Gemini** — using your own subscriptions to those
 services — and it can work directly on your **GitHub** repositories.
 
 claude-brain is two things working together: a **model router** (one Claude session that
@@ -46,7 +46,7 @@ Claude reads the repo's install guide and walks you through it, asking:
    DigitalOcean droplet it creates for you.
 2. **How much of the machine does it get?** — its own working folder, or the run of the
    whole machine (the droplet default).
-3. **Which accounts should it use?** — Claude is required; ChatGPT, Grok, Kimi, Muse, and GitHub
+3. **Which accounts should it use?** — Claude is required; ChatGPT, Grok, Kimi, Muse, Gemini, and GitHub
    are each optional and can be added later.
 4. **Phone control?** — set up the Remote Control server so sessions show up in the Claude
    app.
@@ -87,7 +87,9 @@ guessing silently.
 - A computer to run it on, from the table above. Required.
 - Optional, each adds a model to your brain: a **ChatGPT** subscription, a **Grok** (X.AI)
   subscription, a **Kimi** subscription, a **Meta Muse Code** subscription (the developer
-  plan from dev.meta.ai — the consumer Muse plan on meta.com doesn't include API access).
+  plan from dev.meta.ai — the consumer Muse plan on meta.com doesn't include API access),
+  a **Google account** for Gemini 4 Neon (through Antigravity; your Google AI plan sets the
+  quota), or a **Google AI Ultra** plan (`brain auth gemini --ultra`).
 - Optional: a **GitHub account**, if you want your brain to read and write your code.
 
 ## Your first phone session
@@ -222,7 +224,7 @@ Claude app. It runs inside tmux: `Ctrl-b d` steps out and leaves it running, and
 | `brain teleport <machine>` | Move this session — conversation, branch and uncommitted work — to the brain on another machine ([details](#moving-a-session-to-another-brain-teleport)) |
 | `brain multi` | Power mode: other models drive natively — no phone control in this mode |
 | `brain expose <port>` | See a web app your brain is building — private HTTPS link for your devices (add `--public` to share with anyone, `off` to stop) |
-| `brain auth <thing>` | Redo any login: `anthropic` `chatgpt` `grok` `kimi` `muse` `github` `tailscale` |
+| `brain auth <thing>` | Redo any login: `anthropic` `chatgpt` `grok` `kimi` `muse` `gemini` (`--ultra`) `github` `tailscale` |
 | `brain compress savings` | See how many tokens the compression engine has saved (and `status` / `discover` / `off`) |
 | `brain usage` | See how much of each subscription is left, and who can still take work (`override <min>` to spend the reserve anyway) |
 | `brain explore "<question>"` | Ask a cheap model to navigate the repo and answer, so the brain doesn't read files itself |
@@ -356,7 +358,7 @@ What changes in a session:
 
 - **It starts from a playbook.** Claude classifies the task (investigation, bug fix, feature, refactor, perf, prototype) and copies that playbook's steps into its todo list. It reads how the system works before changing it, names the data shape before writing code, and makes the smallest complete change.
 - **It proves the result on the real app.** "The tests pass" isn't the bar. For anything a user sees, Claude drives the app through the repo's verify skill and keeps screenshots and logs. Pure logic gets headless tests.
-- **Risky calls get a panel.** A contested design or a risky diff goes to three other model families (`brain-sol`, `brain-grok`, `brain-muse`) alongside Claude's own review. Agreement is signal; disagreement is a finding. Panels run through the brain's router, so they respect your usage reserve and show up in the consult statusline.
+- **Risky calls get a panel.** A contested design or a risky diff goes to pstack's three seats (Fable 5.2, Opus 5.5 and `brain-neon` on Gemini 4 Neon; `brain-sol`, `brain-grok` and `brain-neon` when Claude is at its reserve) alongside Claude's own review. Agreement is signal; disagreement is a finding. Panels run through the brain's router, so they respect your usage reserve and show up in the consult statusline.
 - **Replies carry evidence.** Every claim is labelled measured, inferred or guess. Anything that couldn't be verified is named, along with why.
 
 ### Verify skills
@@ -370,7 +372,7 @@ brain verify tap --text Continue
 brain verify shot after-continue
 ```
 
-pstack mode also installs three skills: `brain-create-verify-skill` (write and prove a verify skill with a feature map), `brain-maintain-verify-skill` (keep the map honest and write each run's lessons back), and `brain-council` (send a diff to Sol, Grok and Muse, check every finding, fix, and loop). `brain config pstack off` removes them. No verify skill yet? Ask Claude to make one ("create a verify skill for this repo"). With pstack mode on, it interviews the repo, writes the skill, and runs it end to end once before handing it over. For Unity projects the skill drives the open editor through the [Unity CLI](https://docs.unity.com/en-us/unity-cli) and its Pipeline package. For example, a UI Toolkit game can be tapped at iPhone resolution with real Input System events.
+pstack mode also installs claude-brain's own skills: `brain-create-verify-skill` (write and prove a verify skill with a feature map), `brain-maintain-verify-skill` (keep the map honest and write each run's lessons back), and `brain-council` (send a diff to a Fable 5.2, Opus 5.5 and Gemini 4 Neon panel, check every finding, fix, and loop). It also installs skills vendored verbatim from Lauren Tan's pstack 0.15.51 (MIT): her architecture principles (model the domain, boundary discipline, type-system discipline, idempotent operations, migrate callers then delete legacy APIs, separate before serializing shared state, encode lessons in structure), `no-prose`, `reframe`, and the two formal-verification skills. `host/claude/skills-pstack/UPSTREAM` records the upstream commit they came from, and `host/libexec/pstack-upstream diff` shows what changed since. `brain config pstack off` removes them all. No verify skill yet? Ask Claude to make one ("create a verify skill for this repo"). With pstack mode on, it interviews the repo, writes the skill, and runs it end to end once before handing it over. For Unity projects the skill drives the open editor through the [Unity CLI](https://docs.unity.com/en-us/unity-cli) and its Pipeline package. For example, a UI Toolkit game can be tapped at iPhone resolution with real Input System events.
 
 ### How pstack mode compares
 
@@ -384,7 +386,7 @@ What ships here, next to the other projects as their READMEs and skill files des
 | Run the repo's verify skill | `brain verify` (`.claude` or `.agents`), `brain verify --list` | No runner command | A live gate for its own repo | No |
 | Diff picks the features to prove | Skill guidance: generated skills ship `features/registry.json` and `verify.sh affected` | No | Path registry for its own plugin | No |
 | Shared-machine safety | Skill guidance: device locks, scenario-scoped cleanup, one driver | No | Run-owned state | No |
-| Multi-model review | `brain-council` on `brain-sol`, `brain-grok`, `brain-muse` | Claude + Grok roles | Opus, Sol, Grok via provider CLIs | No |
+| Multi-model review | `brain-council` on Fable 5.2, Opus 5.5, `brain-neon` | Claude + Grok roles | Opus, Sol, Grok via provider CLIs | No |
 | Design arena | `brain-council` arena mode | `arena` | `arena` | Brainstorming skill |
 | Live consult progress | Per-session statusline, hook and `brain consult wait` | No | Run receipts | No |
 | Not here yet | TDD and systematic-debugging skills (Superpowers has them), a PR evidence gate | | | |
