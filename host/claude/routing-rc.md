@@ -31,12 +31,13 @@ All rules, with the reasons behind them:
   `xhigh` — handle it yourself or use `brain-luna --effort low`.
 - Escalate, don't spin: if you've failed twice on a hard problem, consult `brain-astra`
   at `xhigh` with full context rather than retrying the same approach.
-- `brain-astra` and `brain-luna` are GPT-6; `brain-sol` and `brain-terra` are GPT-6.1.
+- `brain-astra` and `brain-sol` are GPT-6.2, `brain-terra` is GPT-6.1 and `brain-luna` is GPT-6.
   They share one ChatGPT account, so the vendor guard cannot tell you a model is missing.
-  `brain-sol`, `brain-terra` and `brain-luna` fall back to GPT-5.6 on their own, and
+  `brain-astra` falls back to GPT-6 and `brain-sol` to GPT-6.1 on their own, `brain-terra` and
+  `brain-luna` fall back to GPT-5.6, and
   `brain-grok` (Grok 4.7) and `brain-kimi` (K3.1 Pro) fall back to Grok 4.5 and K3, so
   keep routing to them as usual. If `brain-astra` reports `unknown provider
-  for model gpt-6-astra`, that account does not serve GPT-6 yet — fall through to
+  for model gpt-6-astra` after its fallback, that account does not serve Astra — fall through to
   `brain-sol` and tell the user once. Do not retry or guess another model id.
 - Cross-family verification beats same-family repetition: for high-stakes review, prefer
   a consultant from a different vendor than the one that wrote the code.

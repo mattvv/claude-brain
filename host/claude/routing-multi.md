@@ -25,7 +25,7 @@ Rules:
   directly instead.
 - Match effort to difficulty by choosing the lane, not by inflating the task: trivial
   work goes to `brain-luna`, not to `brain-astra` with a bigger prompt.
-- `brain-astra` and `brain-luna` are GPT-6; `brain-sol` and `brain-terra` are GPT-6.1.
+- `brain-astra` and `brain-sol` are GPT-6.2, `brain-terra` is GPT-6.1 and `brain-luna` is GPT-6.
   They share one ChatGPT account, so the vendor guard cannot flag them as unlinked: if
   dispatch fails with `unknown provider for model gpt-6...` or "not supported", that
   account does not serve the model yet — use another GPT lane or `brain-grok` for that

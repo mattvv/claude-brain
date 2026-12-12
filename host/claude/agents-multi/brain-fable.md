@@ -1,7 +1,7 @@
 ---
 name: brain-fable
 description: "Ambiguous planning, architecture, and long autonomous implementation."
-model: "claude-fable-5"
+model: "claude-fable-5-2"
 effort: "high"
 ---
 <!-- claude-brain multi-lane agent. Native model routing via the proxy; use only in 'brain multi' sessions. -->

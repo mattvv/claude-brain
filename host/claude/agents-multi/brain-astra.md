@@ -1,7 +1,7 @@
 ---
 name: brain-astra
 description: "The hardest debugging, wide refactors, and highest-recall review."
-model: "gpt-6-astra"
+model: "gpt-6.2-astra"
 effort: "xhigh"
 ---
 <!-- claude-brain multi-lane agent. Native model routing via the proxy; use only in 'brain multi' sessions. -->
