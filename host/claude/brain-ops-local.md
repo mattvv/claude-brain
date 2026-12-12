@@ -81,6 +81,8 @@ current session too.
 **Update claude-brain yourself**: `brain update` pulls the latest release, refreshes
 agents/hooks/routing, and restarts the router. Safe to run mid-session; a new Claude
 binary applies on the next session restart.
+If it stops saying the checkout is on a branch with its own work, relay that: the user
+either follows that branch on this device (`brain config channel <branch>`) or merges it.
 
 **Compression (save tokens, both directions)**: a `brain-compress` subsystem compacts
 verbose output while keeping the exact original recoverable.
