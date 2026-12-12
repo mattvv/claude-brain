@@ -1172,11 +1172,11 @@ cmd_multi() {
   local token
   token="$(brain_token)"
   info "starting multi-model session (tmux: brain-multi) — no phone control in this mode"
-  # 272000 = smallest context window across the cast. gpt-6-astra is 272k in the
+  # 272000 = smallest context window across the cast. gpt-6.2-astra is 272k in the
   # pinned catalog, below the gpt-5.6-* 372k; the cap has to track the minimum or
   # a full context overflows whichever agent has the smallest window.
   local inner
-  inner="$(claude_bin) --model 'claude-fable-5[1m]'; exec bash"
+  inner="$(claude_bin) --model 'claude-fable-5-2[1m]'; exec bash"
   exec tmux new-session -A -s "brain-multi$BRAIN_ACCOUNT_TAG" \
     "exec $(claude_account_env) \
        ANTHROPIC_BASE_URL=$BRAIN_PROXY_URL \
