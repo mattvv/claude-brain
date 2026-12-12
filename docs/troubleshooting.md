@@ -13,6 +13,8 @@ brain auth chatgpt     # GPT models
 brain auth grok
 brain auth kimi
 brain auth muse        # Meta Muse Code (device code)
+brain auth gemini      # Gemini 4 Neon via Antigravity (Google account; paste the callback URL)
+brain auth gemini --ultra  # Gemini 4 Neon via the Google AI Ultra plan (asks for its OAuth client once)
 brain auth github
 ```
 

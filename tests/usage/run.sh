@@ -565,5 +565,60 @@ check "empty tokens report current reasons and fixes without changing the set sa
   [ "$(cat "$BRAIN_USAGE_DIR/summary.txt")" = "$(cat "$WORK/set-summary-before")" ]
 )'
 
+echo "== gemini vendor (Antigravity or Google AI Ultra) =="
+unlink_all
+check "gemini unlinked with no record"        '! vendor_linked gemini'
+check "hook blocks brain-neon when unlinked"  '[ "$(hook brain-neon)" = "2" ] && grep -q "brain auth gemini" "$WORK/hook.err"'
+link antigravity
+check "an Antigravity record links gemini"    'vendor_linked gemini'
+check "gemini is a consultant lane"           'usage_rank_lanes | grep -q gemini'
+check "hook allows brain-neon"                '[ "$(hook brain-neon)" = "0" ]'
+check "Antigravity alone is not gemini-ultra" '! vendor_linked gemini-ultra'
+rm -f "$BRAIN_AUTH_DIR"/antigravity-*.json
+link google-ultra
+check "a Google AI Ultra record links gemini" 'vendor_linked gemini && vendor_linked gemini-ultra'
+check "hook allows brain-neon on Ultra too"   '[ "$(hook brain-neon)" = "0" ]'
+cat > "$BRAIN_AUTH_DIR/google-ultra-test.cds" <<J
+{"records":[{"provider":"google-ultra","model":"gemini-4-neon","status":"cooldown",
+             "quota":{"exceeded":true,"next_recover_at":"2030-01-01T00:00:00Z"}}]}
+J
+usage_refresh_vendors
+check "cooldown on either login blocks gemini" 'vendor_cooldown gemini | grep -q blocked'
+check "cooldown gemini dropped from lanes"    '! usage_rank_lanes | grep -q gemini'
+rm -f "$BRAIN_AUTH_DIR/google-ultra-test.cds"
+check "usage shows gemini as not measurable"  '"$ROOT/host/bin/brain" usage 2>/dev/null | grep -q "gemini.*not measurable"'
+unlink_all
+
+echo "== Google AI Ultra OAuth client (brain auth gemini --ultra) =="
+check "stores the client, never prints it, keeps the rest" '(
+  export BRAIN_DATA_DIR="$WORK/data"; mkdir -p "$BRAIN_DATA_DIR/proxy/bin"
+  printf "#!/bin/sh\necho \"\$@\" > \"%s/proxy-args\"\n" "$WORK" > "$BRAIN_DATA_DIR/proxy/bin/cli-proxy-api"
+  chmod +x "$BRAIN_DATA_DIR/proxy/bin/cli-proxy-api"
+  cfg="$BRAIN_CONFIG_DIR/proxy-config.yaml"
+  printf "port: 8317\ngoogle-ultra:\n  client-id: \"stale\"\ndebug: false\n" > "$cfg"
+  BRAIN_GOOGLE_ULTRA_CLIENT_ID=cid-canary BRAIN_GOOGLE_ULTRA_CLIENT_SECRET=secret-canary \
+  BRAIN_GOOGLE_ULTRA_CLIENT_VERSION=1.2.3 "$ROOT/host/bin/brain" auth gemini --ultra \
+    </dev/null > "$WORK/ultra.out" 2>&1 || exit 1
+  ! grep -q canary "$WORK/ultra.out" &&
+  grep -q "^  client-secret: \"secret-canary\"" "$cfg" &&
+  [ "$(grep -c "^google-ultra:" "$cfg")" = 1 ] && ! grep -q stale "$cfg" &&
+  grep -q "^port: 8317" "$cfg" && grep -q "^debug: false" "$cfg" &&
+  [ "$(stat -c %a "$cfg" 2>/dev/null || stat -f %Lp "$cfg")" = 600 ] &&
+  grep -q -- "--google-ultra-login --no-browser" "$WORK/proxy-args"
+)'
+check "headless start refuses Ultra without a client" '(
+  export BRAIN_DATA_DIR="$WORK/data"
+  printf "port: 8317\n" > "$BRAIN_CONFIG_DIR/proxy-config.yaml"
+  ! "$ROOT/host/bin/brain" auth start gemini-ultra </dev/null > "$WORK/ultra-start.out" 2>&1 &&
+  grep -q "brain auth gemini --ultra" "$WORK/ultra-start.out"
+)'
+check "no client and no terminal fails clearly" '(
+  export BRAIN_DATA_DIR="$WORK/data"
+  printf "port: 8317\n" > "$BRAIN_CONFIG_DIR/proxy-config.yaml"
+  ! "$ROOT/host/bin/brain" auth gemini --ultra </dev/null > "$WORK/ultra-noterm.out" 2>&1 &&
+  grep -q "BRAIN_GOOGLE_ULTRA_CLIENT_ID" "$WORK/ultra-noterm.out"
+)'
+rm -f "$BRAIN_CONFIG_DIR/proxy-config.yaml"
+
 printf '\n%d passed, %d failed\n' "$PASS" "$FAIL"
 [ "$FAIL" -eq 0 ]

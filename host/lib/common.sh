@@ -281,13 +281,17 @@ proxy_models() {
 
 # ---- vendor credential records (shared by `brain auth`, the hooks, and usage) ----
 
-# Vendor name -> credential-record filename prefix under $BRAIN_AUTH_DIR.
+# Vendor name -> credential-record filename prefixes under $BRAIN_AUTH_DIR,
+# space-separated. Gemini has two logins that both serve Gemini 4 Neon:
+# Antigravity (any Google account) and the Google AI Ultra plan.
 vendor_record_prefix() {
   case "$1" in
     chatgpt) echo codex ;;
     grok)    echo xai ;;
     kimi)    echo kimi ;;
     muse)    echo meta ;;
+    gemini)  echo "antigravity google-ultra" ;;
+    gemini-ultra) echo google-ultra ;;   # `brain auth start|check gemini-ultra`
     claude)  echo claude ;;
     *)       return 1 ;;
   esac
@@ -295,17 +299,19 @@ vendor_record_prefix() {
 
 # True when at least one credential record exists for the vendor.
 vendor_linked() {
-  local prefix f
-  prefix="$(vendor_record_prefix "$1")" || return 1
-  for f in "$BRAIN_AUTH_DIR/$prefix"-*.json; do
-    [ -e "$f" ] && return 0
+  local prefixes prefix f
+  prefixes="$(vendor_record_prefix "$1")" || return 1
+  for prefix in $prefixes; do
+    for f in "$BRAIN_AUTH_DIR/$prefix"-*.json; do
+      [ -e "$f" ] && return 0
+    done
   done
   return 1
 }
 
 # The consultant vendors usage-aware routing can offload onto. Anthropic is
 # deliberately absent: it is what the reserve protects, never a fallback.
-BRAIN_CONSULT_VENDORS="chatgpt grok kimi muse"
+BRAIN_CONSULT_VENDORS="chatgpt grok kimi muse gemini"
 
 # ---- update availability (shared by the statusline, the session hook, and `brain status`) ----
 # One line, "behind=N latest=vX.Y.Z checked_at=EPOCH", written atomically. The
@@ -547,25 +553,27 @@ usage_override_active() {
 # while a quota error is still in effect, otherwise nothing. Absent file means
 # unknown, never healthy — the router only writes one after a failure.
 vendor_cooldown() {
-  local prefix f now until best=0
-  prefix="$(vendor_record_prefix "$1")" || return 1
+  local prefixes prefix f now until best=0
+  prefixes="$(vendor_record_prefix "$1")" || return 1
   now="$(date +%s)"
-  for f in "$BRAIN_AUTH_DIR/$prefix"-*.cds; do
-    [ -e "$f" ] || continue
-    # Go marshals these as RFC3339Nano, and jq's fromdateiso8601 rejects both a
-    # fractional-second part and a numeric offset — so normalise to bare
-    # "...Z" first, or every cooldown silently reads as "not in cooldown".
-    until="$(jq -r '
-      [ (.records // [])[]
-        | select((.quota.exceeded // false) or ((.status // "") == "cooldown"))
-        | (.quota.next_recover_at // .next_retry_after // empty)
-        | tostring
-        | sub("\\.[0-9]+"; "")
-        | sub("(?<t>[+-][0-9]{2}):?[0-9]{2}$"; "Z")
-        | sub("([^Z])$"; "\(.)Z")
-      ] | map(fromdateiso8601? // 0) | max // 0' "$f" 2>/dev/null || echo 0)"
-    case "$until" in ''|*[!0-9]*) until=0 ;; esac
-    [ "$until" -gt "$best" ] && best="$until"
+  for prefix in $prefixes; do
+    for f in "$BRAIN_AUTH_DIR/$prefix"-*.cds; do
+      [ -e "$f" ] || continue
+      # Go marshals these as RFC3339Nano, and jq's fromdateiso8601 rejects both a
+      # fractional-second part and a numeric offset — so normalise to bare
+      # "...Z" first, or every cooldown silently reads as "not in cooldown".
+      until="$(jq -r '
+        [ (.records // [])[]
+          | select((.quota.exceeded // false) or ((.status // "") == "cooldown"))
+          | (.quota.next_recover_at // .next_retry_after // empty)
+          | tostring
+          | sub("\\.[0-9]+"; "")
+          | sub("(?<t>[+-][0-9]{2}):?[0-9]{2}$"; "Z")
+          | sub("([^Z])$"; "\(.)Z")
+        ] | map(fromdateiso8601? // 0) | max // 0' "$f" 2>/dev/null || echo 0)"
+      case "$until" in ''|*[!0-9]*) until=0 ;; esac
+      [ "$until" -gt "$best" ] && best="$until"
+    done
   done
   [ "$best" -gt "$now" ] || return 1
   printf 'blocked %s\n' "$best"
@@ -807,7 +815,7 @@ usage_reset_human() {
 usage_agent_is_anthropic() {
   case "$1" in
     brain-fable)                              return 0 ;;
-    brain-astra|brain-sol|brain-terra|brain-luna|brain-grok|brain-kimi|brain-muse) return 1 ;;
+    brain-astra|brain-sol|brain-terra|brain-luna|brain-grok|brain-kimi|brain-muse|brain-neon) return 1 ;;
     brain-*)                                  return 1 ;;
     '')                                       return 1 ;;
     *)                                        return 0 ;;
@@ -902,12 +910,12 @@ usage_gate() {
   lanes="$(usage_rank_lanes 2>/dev/null || true)"
 
   local where="Claude subscription at ${headroom}% headroom on ${bind}${resets:+, resets in $resets}"
-  local alt="brain-astra / brain-sol / brain-grok / brain-terra / brain-kimi / brain-muse"
+  local alt="brain-astra / brain-sol / brain-grok / brain-terra / brain-kimi / brain-muse / brain-neon"
   # Name the alternative's actual headroom when we have it — "go use ChatGPT"
   # is far more persuasive with "it is at 98%" attached.
   local cx
   if cx="$(usage_codex_field headroom 2>/dev/null)" && [ "$(usage_codex_state)" != "critical" ]; then
-    alt="brain-astra / brain-sol / brain-terra / brain-luna (ChatGPT is at ${cx}% headroom), or brain-grok / brain-kimi / brain-muse"
+    alt="brain-astra / brain-sol / brain-terra / brain-luna (ChatGPT is at ${cx}% headroom), or brain-grok / brain-kimi / brain-muse / brain-neon"
   fi
 
   if [ "$claude_first" = 1 ]; then

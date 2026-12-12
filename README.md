@@ -9,7 +9,7 @@ your phone or [claude.ai/code](https://claude.ai/code) in a browser, attach to y
 and give it work. It keeps going when you close your laptop, leave the house, or go to bed.
 
 The twist: your brain isn't limited to Claude. It has a built-in **model router** that can
-also consult **Grok**, **GPT**, **Kimi**, and **Meta Muse** — using your own subscriptions to those
+also consult **Grok**, **GPT**, **Kimi**, **Meta Muse** and **Gemini** — using your own subscriptions to those
 services — and it can work directly on your **GitHub** repositories.
 
 claude-brain is two things working together: a **model router** (one Claude session that
@@ -46,7 +46,7 @@ Claude reads the repo's install guide and walks you through it, asking:
    DigitalOcean droplet it creates for you.
 2. **How much of the machine does it get?** — its own working folder, or the run of the
    whole machine (the droplet default).
-3. **Which accounts should it use?** — Claude is required; ChatGPT, Grok, Kimi, Muse, and GitHub
+3. **Which accounts should it use?** — Claude is required; ChatGPT, Grok, Kimi, Muse, Gemini, and GitHub
    are each optional and can be added later.
 4. **Phone control?** — set up the Remote Control server so sessions show up in the Claude
    app.
@@ -87,7 +87,9 @@ guessing silently.
 - A computer to run it on, from the table above. Required.
 - Optional, each adds a model to your brain: a **ChatGPT** subscription, a **Grok** (X.AI)
   subscription, a **Kimi** subscription, a **Meta Muse Code** subscription (the developer
-  plan from dev.meta.ai — the consumer Muse plan on meta.com doesn't include API access).
+  plan from dev.meta.ai — the consumer Muse plan on meta.com doesn't include API access),
+  a **Google account** for Gemini 4 Neon (through Antigravity; your Google AI plan sets the
+  quota), or a **Google AI Ultra** plan (`brain auth gemini --ultra`).
 - Optional: a **GitHub account**, if you want your brain to read and write your code.
 
 ## Your first phone session
@@ -222,7 +224,7 @@ Claude app. It runs inside tmux: `Ctrl-b d` steps out and leaves it running, and
 | `brain teleport <machine>` | Move this session — conversation, branch and uncommitted work — to the brain on another machine ([details](#moving-a-session-to-another-brain-teleport)) |
 | `brain multi` | Power mode: other models drive natively — no phone control in this mode |
 | `brain expose <port>` | See a web app your brain is building — private HTTPS link for your devices (add `--public` to share with anyone, `off` to stop) |
-| `brain auth <thing>` | Redo any login: `anthropic` `chatgpt` `grok` `kimi` `muse` `github` `tailscale` |
+| `brain auth <thing>` | Redo any login: `anthropic` `chatgpt` `grok` `kimi` `muse` `gemini` (`--ultra`) `github` `tailscale` |
 | `brain compress savings` | See how many tokens the compression engine has saved (and `status` / `discover` / `off`) |
 | `brain usage` | See how much of each subscription is left, and who can still take work (`override <min>` to spend the reserve anyway) |
 | `brain explore "<question>"` | Ask a cheap model to navigate the repo and answer, so the brain doesn't read files itself |
