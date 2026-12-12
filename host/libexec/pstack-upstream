@@ -64,7 +64,11 @@ cmd_diff() {
   done
   base="$(field commit)"
   if [ -z "$src" ]; then
-    tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+    tmp="$(mktemp -d)"
+    # Expanded now: at EXIT this function's local is gone, and a $tmp from
+    # the environment would be what got removed.
+    # shellcheck disable=SC2064
+    trap "rm -rf '$tmp'" EXIT
     src="$tmp/plugins"
     git clone --quiet --filter=blob:none "$(field repo).git" "$src"
   fi
@@ -95,11 +99,14 @@ EOF
 
   echo; echo "== skills added upstream that UPSTREAM neither vendors nor skips"
   local name new=0
-  for name in $(git -C "$src" ls-tree --name-only "HEAD:pstack/skills"); do
-    if ! grep -qE "^(file $name/|skip $name( |$))" "$RECORD"; then
+  while IFS= read -r name; do
+    [ -n "$name" ] || continue
+    if ! grep -qF "file $name/" "$RECORD" && ! awk -v n="$name" '$1=="skip" && $2==n {f=1} END{exit !f}' "$RECORD"; then
       printf '  %s\n' "$name"; new=1
     fi
-  done
+  done <<EOF
+$(git -C "$src" ls-tree --name-only "HEAD:pstack/skills")
+EOF
   [ "$new" -eq 1 ] || echo "  none"
 
   echo; echo "== adapted, not vendored: re-read these against the upstream changes above"
