@@ -1,0 +1,54 @@
+# Lauren Tan's pstack (MIT, Copyright (c) 2026 Lauren Tan), tracked by claude-brain.
+# host/libexec/pstack-upstream check   — offline: vendored files match this record
+# host/libexec/pstack-upstream diff    — what changed upstream since `commit`
+repo=https://github.com/cursor/plugins
+path=pstack
+version=0.15.51
+commit=aa9d1dfec8a1e0a24e6cd71fb4f85d8ce66e75cb
+commit_date=2026-12-03
+synced=2026-12-12
+
+# file <local path under skills-pstack> <upstream path> <upstream sha256> <local sha256, or = when verbatim>
+file create-formal-verification-skill/SKILL.md pstack/skills/create-formal-verification-skill/SKILL.md 30ef0ac27612ecd16fdc081112113221d673053cef3f8603db11932193861211 a1bd716d844037dad668a1bb88ad527e6aa21466fa108ce913549de4aef6efcd
+file create-formal-verification-skill/LICENSE pstack/LICENSE bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e =
+file maintain-formal-verification-skill/SKILL.md pstack/skills/maintain-formal-verification-skill/SKILL.md 0c96f54293542d3818b68754562b338073958781a9684454611dca37592e2d2c =
+file maintain-formal-verification-skill/LICENSE pstack/LICENSE bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e =
+file no-prose/SKILL.md pstack/skills/no-prose/SKILL.md 95434ab1187858c5f8025a2186d8dbef1b0791d3ea184e246fc1e6b8bbb8d070 c39159b2559d04817e70b2f33d08d464db148dc38e5136a754e636dcf8f73382
+file no-prose/LICENSE pstack/LICENSE bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e =
+file principle-boundary-discipline/SKILL.md pstack/skills/principle-boundary-discipline/SKILL.md c02c26cca3906bfd57829535f8fa7ee9e00df037b4dbb24e5f85ec9e12710b48 =
+file principle-boundary-discipline/LICENSE pstack/LICENSE bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e =
+file principle-encode-lessons-in-structure/SKILL.md pstack/skills/principle-encode-lessons-in-structure/SKILL.md 228963799189f481827d6f28065f278bc2008ffa37030b1234cbd5814d36b9e9 =
+file principle-encode-lessons-in-structure/LICENSE pstack/LICENSE bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e =
+file principle-make-operations-idempotent/SKILL.md pstack/skills/principle-make-operations-idempotent/SKILL.md 76ad0a99b6ff2a05a159accfeee48412d62f62774eb8d05bbff26a1f3aa3eab5 =
+file principle-make-operations-idempotent/LICENSE pstack/LICENSE bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e =
+file principle-migrate-callers-then-delete-legacy-apis/SKILL.md pstack/skills/principle-migrate-callers-then-delete-legacy-apis/SKILL.md 580ad9bb1a0994ecb924321ba49efc38a2f85c64e22c76fb133f57a78272a2e6 =
+file principle-migrate-callers-then-delete-legacy-apis/LICENSE pstack/LICENSE bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e =
+file principle-model-the-domain/SKILL.md pstack/skills/principle-model-the-domain/SKILL.md 97c6214dc6a18b93177dda6429185a8640878b36ddee6ec9400c23a0eb9be2d8 =
+file principle-model-the-domain/LICENSE pstack/LICENSE bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e =
+file principle-separate-before-serializing-shared-state/SKILL.md pstack/skills/principle-separate-before-serializing-shared-state/SKILL.md 2e5625d686b657e0b607c329fd8043bf50261b808239308fe4c6776e2817e95a =
+file principle-separate-before-serializing-shared-state/LICENSE pstack/LICENSE bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e =
+file principle-type-system-discipline/SKILL.md pstack/skills/principle-type-system-discipline/SKILL.md 9cd1ce345bc9d666c73c64c89c89164217b659aa4c4dde5600cbbe6f6e775461 caacf682bbc9eb737538c2891e396e30c092274f47710940d3825200f96db5ca
+file principle-type-system-discipline/LICENSE pstack/LICENSE bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e =
+file reframe/SKILL.md pstack/skills/reframe/SKILL.md 1e2e8a11da838c9169dae6fb71257041cf4e91d58862d1629354648b9bd458f3 =
+file reframe/LICENSE pstack/LICENSE bc957ca6bee02792566a1a028d105e02e247c6e77cf057061674273da77b200e =
+
+# Local patches (each is a "file" line above whose local hash differs):
+#   principle-type-system-discipline: typescript-best-practices is not shipped; says "if installed".
+#   no-prose: the Eval playbook link points at claude-brain's pstack reference; the judge is a brain-* consultant.
+#   create-formal-verification-skill: /statechart is not shipped (55 files of Node/TLA+/Lean tooling); named, not linked.
+
+# adapted <claude-brain file> <upstream sources it distills>
+adapted host/claude/pstack-mode.md          pstack/skills/poteto-mode (SKILL.md, playbooks/, worker.md), pstack/docs/guide
+adapted host/claude/skills-pstack/brain-council  pstack/skills/interrogate, pstack/skills/arena, poteto-mode Subagents
+adapted host/claude/skills-pstack/brain-create-verify-skill    pstack/skills/create-verification-skill
+adapted host/claude/skills-pstack/brain-maintain-verify-skill  pstack/skills/maintain-verification-skill
+
+# skip <upstream skill> <why> — read at this sync, deliberately not vendored.
+skip poteto-mode       adapted into host/claude/pstack-mode.md (see adapted lines)
+skip interrogate       adapted into brain-council
+skip arena             adapted into brain-council (arena mode)
+skip create-verification-skill   adapted into brain-create-verify-skill
+skip maintain-verification-skill adapted into brain-maintain-verify-skill
+skip statechart        Node/TLA+/Lean 4 tooling (55 files) that runs code on the machine; pointed to from pstack-mode.md and create-formal-verification-skill
+skip typescript-best-practices   language-specific; principle-type-system-discipline points to it if installed
+skip setup-pstack      writes Cursor model rules (~/.cursor/rules/pstack-models.mdc); claude-brain's routing tables do this job
